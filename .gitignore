@@ -1,0 +1,29 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+api/.env
+mobile/.env
+admin/.env
+
+# Dependencies
+node_modules/
+vendor/
+
+# Builds & caches
+dist/
+.expo/
+*.log
+api/database/database.sqlite
+
+# Temporary setup artifacts
+setup_databases.*
+check_psql.ps1
+create_user.log
+log.txt
+
+# OS
+.DS_Store
+Thumbs.db
+
+mobile/Derb/
