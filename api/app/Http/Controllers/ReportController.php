@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Report;
 use App\Models\Vote;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ReportController extends Controller
@@ -102,6 +104,10 @@ class ReportController extends Controller
 
         $lat = (float) $validated['location']['lat'];
         $lng = (float) $validated['location']['lng'];
+        $note = isset($validated['note']) ? trim($validated['note']) : null;
+        if ($note === '') {
+            $note = null;
+        }
 
         // Default expiry: 14 days for temporary hazards, 30 days for structural ones.
         $temporary = in_array($validated['category'], ['parked_car', 'blocked_sidewalk', 'construction'], true);
@@ -110,7 +116,7 @@ class ReportController extends Controller
         $report = $request->user()->reports()->create([
             'category' => $validated['category'],
             'severity' => $validated['severity'],
-            'note' => $validated['note'] ?? null,
+            'note' => $note,
             'latitude' => $lat,
             'longitude' => $lng,
             'status' => 'active',
@@ -146,35 +152,46 @@ class ReportController extends Controller
             'vote' => ['required', 'string', Rule::in(['confirm', 'dispute'])],
         ]);
 
-        $existing = Vote::where('user_id', $userId)
-            ->where('report_id', $report->id)
-            ->first();
+        try {
+            $result = DB::transaction(function () use ($userId, $report, $validated): array {
+                $existing = Vote::where('user_id', $userId)
+                    ->where('report_id', $report->id)
+                    ->lockForUpdate()
+                    ->first();
 
-        $currentVote = $validated['vote'];
+                $currentVote = $validated['vote'];
 
-        if ($existing) {
-            if ($existing->vote === $validated['vote']) {
-                $existing->delete();
-                $currentVote = null;
-                $message = 'Vote retiré.';
-            } else {
-                $existing->update(['vote' => $validated['vote']]);
-                $message = 'Vote mis à jour.';
-            }
-        } else {
-            Vote::create([
-                'user_id' => $userId,
-                'report_id' => $report->id,
-                'vote' => $validated['vote'],
-            ]);
-            $message = 'Vote enregistré.';
+                if ($existing) {
+                    if ($existing->vote === $validated['vote']) {
+                        $existing->delete();
+                        $currentVote = null;
+                        $message = 'Vote retiré.';
+                    } else {
+                        $existing->update(['vote' => $validated['vote']]);
+                        $message = 'Vote mis à jour.';
+                    }
+                } else {
+                    Vote::create([
+                        'user_id' => $userId,
+                        'report_id' => $report->id,
+                        'vote' => $validated['vote'],
+                    ]);
+                    $message = 'Vote enregistré.';
+                }
+
+                return [
+                    'message' => $message,
+                    'user_vote' => $currentVote,
+                    'confirms_count' => $report->confirmsCount(),
+                    'disputes_count' => $report->disputesCount(),
+                ];
+            });
+        } catch (UniqueConstraintViolationException) {
+            return response()->json([
+                'error' => 'Vote déjà en cours de traitement. Réessayez.',
+            ], 409);
         }
 
-        return response()->json([
-            'message' => $message,
-            'user_vote' => $currentVote,
-            'confirms_count' => $report->confirmsCount(),
-            'disputes_count' => $report->disputesCount(),
-        ]);
+        return response()->json($result);
     }
 }

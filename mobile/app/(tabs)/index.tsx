@@ -82,13 +82,22 @@ export default function MapScreen() {
       setLoading(true);
       setError(null);
       try {
-        const data = await api.listReports(
-          coords ? { lat: coords.latitude, lng: coords.longitude, radius: 10 } : undefined
-        );
-        setReports(data);
         const center = coords ?? CASABLANCA_REGION;
-        const scoreData = await api.getScore(center.latitude, center.longitude, 3.0);
-        setAreaScore(scoreData);
+        const [reportsResult, scoreResult] = await Promise.allSettled([
+          api.listReports(
+            coords ? { lat: coords.latitude, lng: coords.longitude, radius: 10 } : undefined
+          ),
+          api.getScore(center.latitude, center.longitude, 3.0),
+        ]);
+        if (reportsResult.status === 'rejected') {
+          throw reportsResult.reason;
+        }
+        setReports(reportsResult.value);
+        if (scoreResult.status === 'fulfilled') {
+          setAreaScore(scoreResult.value);
+        } else {
+          setAreaScore(null);
+        }
       } catch (err) {
         if (err instanceof ApiError) {
           setError({ message: err.message, isOffline: err.isOffline });

@@ -23,7 +23,7 @@ Route::middleware('throttle:60,1')->group(function () {
     Route::get('/routes', [RoutingController::class, 'routes']);
 });
 
-// Protected Sanctum endpoints
+// Protected Sanctum endpoints (citizen app)
 Route::middleware(['auth:sanctum', 'throttle:30,1'])->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -31,17 +31,17 @@ Route::middleware(['auth:sanctum', 'throttle:30,1'])->group(function () {
 
     Route::post('/reports', [ReportController::class, 'store']);
     Route::post('/reports/{report}/vote', [ReportController::class, 'vote']);
+});
 
-    // Admin moderation endpoints (authorized via is_admin check)
-    Route::prefix('admin')->group(function () {
-        Route::get('/stats', [AdminController::class, 'stats']);
-        Route::get('/map', [AdminController::class, 'mapData']);
-        Route::get('/reports/export', [AdminController::class, 'exportCsv']);
-        Route::post('/reports/bulk', [AdminController::class, 'bulkModerate']);
-        Route::get('/reports', [AdminController::class, 'reports']);
-        Route::get('/reports/{reportId}', [AdminController::class, 'showReport'])->whereNumber('reportId');
-        Route::patch('/reports/{report}', [AdminController::class, 'moderate']);
-        Route::delete('/reports/{report}', [AdminController::class, 'destroyReport']);
-        Route::post('/reports/{reportId}/restore', [AdminController::class, 'restoreReport'])->whereNumber('reportId');
-    });
+// Admin moderation endpoints (higher rate limit for filtering, map & bulk actions; authorized via is_admin)
+Route::middleware(['auth:sanctum', 'throttle:120,1'])->prefix('admin')->group(function () {
+    Route::get('/stats', [AdminController::class, 'stats']);
+    Route::get('/map', [AdminController::class, 'mapData']);
+    Route::get('/reports/export', [AdminController::class, 'exportCsv']);
+    Route::post('/reports/bulk', [AdminController::class, 'bulkModerate']);
+    Route::get('/reports', [AdminController::class, 'reports']);
+    Route::get('/reports/{reportId}', [AdminController::class, 'showReport'])->whereNumber('reportId');
+    Route::patch('/reports/{report}', [AdminController::class, 'moderate']);
+    Route::delete('/reports/{report}', [AdminController::class, 'destroyReport']);
+    Route::post('/reports/{reportId}/restore', [AdminController::class, 'restoreReport'])->whereNumber('reportId');
 });

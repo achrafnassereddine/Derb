@@ -71,6 +71,7 @@ export default function ProfileScreen() {
         await register(name, email, password, consent);
       }
       setPassword('');
+      setConsent(false);
     } catch (err) {
       if (err instanceof ApiError) {
         setError({ message: err.message, isOffline: err.isOffline });
@@ -227,6 +228,7 @@ export default function ProfileScreen() {
               onPress={() => {
                 setMode('login');
                 setError(null);
+                setConsent(false);
               }}
               accessibilityRole="tab"
               accessibilityState={{ selected: mode === 'login' }}
@@ -249,6 +251,7 @@ export default function ProfileScreen() {
               onPress={() => {
                 setMode('register');
                 setError(null);
+                setConsent(false);
               }}
               accessibilityRole="tab"
               accessibilityState={{ selected: mode === 'register' }}
@@ -328,6 +331,7 @@ export default function ProfileScreen() {
             placeholder={t.profile.passwordPlaceholder}
             placeholderTextColor={theme.textSubtle}
             secureTextEntry
+            autoCorrect={false}
             autoCapitalize="none"
             accessibilityLabel={t.profile.password}
             style={[
@@ -358,7 +362,7 @@ export default function ProfileScreen() {
                   },
                 ]}
               >
-                {consent ? <AppIcon name="check" size={20} color={theme.primary} /> : null}
+                {consent ? <AppIcon name="check" size={16} color="#FFFFFF" /> : null}
               </View>
               <Text style={[styles.consentText, { color: theme.textMuted }]} allowFontScaling>
                 {t.profile.consent}

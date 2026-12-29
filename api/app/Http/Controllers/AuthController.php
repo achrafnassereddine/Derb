@@ -5,12 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
 {
     public function register(Request $request)
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
@@ -19,8 +24,8 @@ class AuthController extends Controller
         ]);
 
         $user = User::create([
-            'name' => $validated['name'],
-            'email' => strtolower($validated['email']),
+            'name' => trim($validated['name']),
+            'email' => $validated['email'],
             'password' => $validated['password'], // Hashed automatically by User cast
         ]);
 
@@ -39,13 +44,17 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
 
         if (! Auth::attempt([
-            'email' => strtolower($validated['email']),
+            'email' => $validated['email'],
             'password' => $validated['password'],
         ])) {
             return response()->json(['error' => 'Identifiants invalides.'], 401);
@@ -90,10 +99,12 @@ class AuthController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        // Anonymize reports so civic statistics remain intact without personal ownership.
-        $user->reports()->update(['user_id' => null]);
-        $user->tokens()->delete();
-        $user->delete();
+        // Anonymize all reports (including soft-deleted) so civic statistics remain intact without ownership.
+        DB::transaction(function () use ($user): void {
+            $user->reports()->withTrashed()->update(['user_id' => null]);
+            $user->tokens()->delete();
+            $user->delete();
+        });
 
         return response()->json(['message' => 'Compte supprimé et signalements anonymisés.']);
     }
