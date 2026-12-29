@@ -1,201 +1,265 @@
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, ScrollView, Pressable, Animated } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
-import { useAppTheme } from '../src/theme';
+import { radius, shadows, spacing, TOUCH_TARGET, useAppTheme } from '../src/theme';
+import { useI18n } from '../src/i18n';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
+import { PrimaryButton } from '../components/PrimaryButton';
 
-const ONBOARDING_STORAGE_KEY = 'derb_onboarding_complete';
+export const ONBOARDING_STORAGE_KEY = 'derb_onboarding_complete';
 
-const OnboardingScreen = () => {
-  const [completed, setCompleted] = useState(false);
-  const [slide, setSlide] = useState(0);
+export default function OnboardingScreen() {
   const theme = useAppTheme();
+  const router = useRouter();
+  const { t } = useI18n();
 
-  const styles = StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: '#fff',
-    },
-    wrapper: {
-      flex: 1,
-      padding: 30,
-    },
-    scroll: {
-      flexGrow: 1,
-      paddingHorizontal: 20,
-    },
-    slideContainer: {
-      padding: 40,
-      justifyContent: 'center',
-    },
-    accentBar: {
-      width: 60,
-      height: 6,
-      backgroundColor: theme.primary,
-      marginBottom: 30,
-      alignSelf: 'center',
-    },
-    title: {
-      fontSize: 32,
-      fontWeight: '800',
-      color: theme.text,
-      textAlign: 'center',
-      marginBottom: 20,
-    },
-    body: {
-      fontSize: 18,
-      color: theme.textMuted,
-      textAlign: 'center',
-      lineHeight: 24,
-      marginBottom: 40,
-    },
-    pagination: {
-      flexDirection: 'row',
-      justifyContent: 'center',
-      marginTop: 40,
-    },
-    dot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      marginRight: 8,
-      backgroundColor: theme.textMuted,
-    },
-    activeDot: {
-      width: 12,
-      height: 12,
-      backgroundColor: theme.primary,
-    },
-    dotText: {
-      fontSize: 12,
-      color: theme.text,
-    },
-    prevBtn: {
-      paddingVertical: 12,
-      paddingHorizontal: 20,
-      backgroundColor: theme.surfaceMuted,
-      borderRadius: 20,
-    },
-    prevBtnText: {
-      color: theme.text,
-      fontSize: 14,
-    },
-    nextBtn: {
-      paddingVertical: 12,
-      paddingHorizontal: 20,
-      backgroundColor: theme.primary,
-      borderRadius: 20,
-    },
-    nextBtnText: {
-      color: '#fff',
-      fontSize: 14,
-      fontWeight: '600',
-    },
-  });
-
-  // Check if onboarding was already completed
-  useEffect(() => {
-    (async () => {
-      try {
-        const stored = await SecureStore.getItemAsync(ONBOARDING_STORAGE_KEY);
-        if (stored === 'true') {
-          setCompleted(true);
-        }
-      } catch {
-        // If storage unavailable, default to showing onboarding
-      }
-    })();
-  }, []);
-
-  // Mark onboarding as completed
-  const markCompleted = async () => {
-    await SecureStore.setItemAsync(ONBOARDING_STORAGE_KEY, 'true');
-    setCompleted(true);
-  };
+  const [slide, setSlide] = useState(0);
+  const [finishing, setFinishing] = useState(false);
 
   const slides = [
     {
-      title: 'Bienvenue dans DERB',
-      body: 'Signalez les obstacles sur votre parcours piéton et aidez les autres marcheurs de Casablanca.',
-      accent: theme.primary,
+      step: '01',
+      title: t.onboarding.slide1Title,
+      body: t.onboarding.slide1Body,
+      showLanguagePicker: false,
     },
     {
-      title: 'Comparer vos itinéraires',
-      body: 'Choisissez entre le trajet le plus rapide ou le plus confortable (evitez les signalements actifs).',
-      accent: theme.primary,
+      step: '02',
+      title: t.onboarding.slide2Title,
+      body: t.onboarding.slide2Body,
+      showLanguagePicker: false,
     },
     {
-      title: 'Choisissez votre langue',
-      body: 'Select French, English, or العربية (Arabic RTL). The app memorizes your choice.',
-      accent: theme.primary,
+      step: '03',
+      title: t.onboarding.slide3Title,
+      body: t.onboarding.slide3Body,
+      showLanguagePicker: true,
     },
     {
-      title: 'Confidentialite et loi 09-08',
-      body: 'Your location is only used during app usage. No travel history is recorded. Moroccan CNDP Law 09-08 compliance.',
-      accent: theme.primary,
+      step: '04',
+      title: t.onboarding.slide4Title,
+      body: t.onboarding.slide4Body,
+      showLanguagePicker: false,
     },
   ];
 
-  if (completed) {
-    // Mark completed and navigate after delay
-    const markCompleted = async () => {
+  const completeOnboarding = async () => {
+    setFinishing(true);
+    try {
       await SecureStore.setItemAsync(ONBOARDING_STORAGE_KEY, 'true');
-      setCompleted(true);
-    };
-    markCompleted();
-    setTimeout(() => setCompleted(true), 1500);
-    return null;
-  }
+    } catch {
+      // Proceed even if secure storage is unavailable.
+    } finally {
+      setFinishing(false);
+      router.replace('/(tabs)');
+    }
+  };
 
   const currentSlide = slides[slide];
+  const isLastSlide = slide === slides.length - 1;
 
   return (
-    <View style={styles.container}>
-      <View style={styles.wrapper}>
-        <ScrollView
-          contentContainerStyle={styles.scroll}
+    <SafeAreaView style={[styles.root, { backgroundColor: theme.background }]}>
+      <View style={styles.topBar}>
+        <View style={styles.brandRow}>
+          <View style={[styles.monogram, { backgroundColor: theme.navy }]}>
+            <Text style={styles.monogramText}>D</Text>
+          </View>
+          <Text style={[styles.brand, { color: theme.text }]} allowFontScaling>
+            {t.brand}
+          </Text>
+        </View>
+
+        <Pressable
+          onPress={() => void completeOnboarding()}
+          accessibilityRole="button"
+          accessibilityLabel={t.onboarding.skip}
+          style={styles.skipBtn}
         >
-          <View style={styles.slideContainer}>
-            <View style={styles.accentBar} />
-            <Text style={styles.title}>{currentSlide.title}</Text>
-            <Text style={styles.body}>{currentSlide.body}</Text>
+          <Text style={[styles.skipText, { color: theme.textSubtle }]} allowFontScaling>
+            {t.onboarding.skip}
+          </Text>
+        </Pressable>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        <View
+          style={[
+            styles.card,
+            shadows.card,
+            { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+          ]}
+        >
+          <View style={[styles.stepPill, { backgroundColor: theme.primarySoft }]}>
+            <Text style={[styles.stepText, { color: theme.primary }]} allowFontScaling>
+              {currentSlide.step} / 0{slides.length}
+            </Text>
           </View>
 
-          <View style={styles.pagination}>
-            {slides.map((_, index) => (
+          <Text style={[styles.title, { color: theme.text }]} allowFontScaling>
+            {currentSlide.title}
+          </Text>
+
+          <Text style={[styles.body, { color: theme.textMuted }]} allowFontScaling>
+            {currentSlide.body}
+          </Text>
+
+          {currentSlide.showLanguagePicker ? (
+            <View style={styles.langWrap}>
+              <LanguageSwitcher />
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.pagination}>
+          {slides.map((_, index) => {
+            const active = index === slide;
+            return (
               <Pressable
                 key={index}
-                style={[styles.dot, slide === index ? styles.activeDot : null]}
                 onPress={() => setSlide(index)}
-              >
-                <Text style={styles.dotText}>{index + 1}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
-
-        <View style={{ paddingTop: 30 }}>
-          <Pressable
-            style={styles.prevBtn}
-            onPress={() => {
-              if (slide > 0) setSlide(slide - 1);
-            }}
-          >
-            <Text style={styles.prevBtnText}>Précédent</Text>
-          </Pressable>
-
-          <Pressable
-            style={styles.nextBtn}
-            onPress={() => {
-              if (slide < slides.length - 1) setSlide(slide + 1);
-              else markCompleted();
-            }}
-          >
-            <Text style={styles.nextBtnText}>
-              {slide === slides.length - 1 ? 'Commencer' : 'Suivant'}
-            </Text>
-          </Pressable>
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.dot,
+                  {
+                    width: active ? 26 : 8,
+                    backgroundColor: active ? theme.primary : theme.border,
+                  },
+                ]}
+              />
+            );
+          })}
         </View>
+      </ScrollView>
+
+      <View style={styles.footer}>
+        {slide > 0 ? (
+          <PrimaryButton
+            label={t.onboarding.prev}
+            variant="secondary"
+            onPress={() => setSlide((prev) => Math.max(0, prev - 1))}
+            style={{ flex: 1 }}
+          />
+        ) : null}
+
+        <PrimaryButton
+          label={isLastSlide ? t.onboarding.start : t.onboarding.next}
+          loading={finishing}
+          onPress={() => {
+            if (isLastSlide) {
+              void completeOnboarding();
+            } else {
+              setSlide((prev) => Math.min(slides.length - 1, prev + 1));
+            }
+          }}
+          style={{ flex: 1 }}
+        />
       </View>
-    </View>
+    </SafeAreaView>
   );
-};
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  monogram: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monogramText: {
+    color: '#F8FAFC',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  brand: {
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: 1.6,
+  },
+  skipBtn: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+  },
+  skipText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
+  },
+  card: {
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    padding: spacing.xl,
+    alignItems: 'center',
+  },
+  stepPill: {
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    marginBottom: spacing.lg,
+  },
+  stepText: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  title: {
+    fontSize: 26,
+    fontWeight: '800',
+    textAlign: 'center',
+    letterSpacing: -0.4,
+    marginBottom: spacing.md,
+  },
+  body: {
+    fontSize: 16,
+    lineHeight: 24,
+    textAlign: 'center',
+  },
+  langWrap: {
+    width: '100%',
+    marginTop: spacing.xl,
+  },
+  pagination: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.xl,
+  },
+  dot: {
+    height: 8,
+    borderRadius: radius.pill,
+  },
+  footer: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.lg,
+    paddingTop: spacing.sm,
+  },
+});

@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { api, ApiError } from '../../src/api';
+import { useI18n } from '../../src/i18n';
 import {
   CASABLANCA_REGION,
   radius,
@@ -22,6 +23,7 @@ import { ErrorBanner, LoadingView } from '../../components/StateViews';
 
 export default function RoutesScreen() {
   const theme = useAppTheme();
+  const { t } = useI18n();
   const mapRef = useRef<MapView | null>(null);
 
   const [nodes, setNodes] = useState<DemoNode[]>([]);
@@ -31,7 +33,11 @@ export default function RoutesScreen() {
   const [selected, setSelected] = useState<'comfortable' | 'fastest'>('comfortable');
   const [loadingNodes, setLoadingNodes] = useState(true);
   const [computing, setComputing] = useState(false);
-  const [error, setError] = useState<{ message: string; isOffline: boolean } | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    isOffline: boolean;
+    source: 'graph' | 'compute';
+  } | null>(null);
 
   const loadGraph = useCallback(async () => {
     setLoadingNodes(true);
@@ -47,13 +53,14 @@ export default function RoutesScreen() {
       }
     } catch (err) {
       setError({
-        message: err instanceof ApiError ? err.message : 'Impossible de charger le graphe de démonstration.',
+        message: err instanceof ApiError ? err.message : t.routes.loadGraphError,
         isOffline: err instanceof ApiError ? err.isOffline : false,
+        source: 'graph',
       });
     } finally {
       setLoadingNodes(false);
     }
-  }, []);
+  }, [t.routes.loadGraphError]);
 
   useEffect(() => {
     void loadGraph();
@@ -62,8 +69,9 @@ export default function RoutesScreen() {
   const compute = useCallback(async () => {
     if (!fromId || !toId || fromId === toId) {
       setError({
-        message: 'Choisissez deux points différents pour calculer un itinéraire.',
+        message: t.routes.sameNodeError,
         isOffline: false,
+        source: 'compute',
       });
       return;
     }
@@ -73,29 +81,40 @@ export default function RoutesScreen() {
     try {
       const res = await api.getRoutes(fromId, toId);
       setComparison(res);
-      const coords = res.comfortable.coordinates.map((c) => ({
+      const allCoords = [
+        ...res.comfortable.coordinates,
+        ...res.fastest.coordinates,
+      ].map((c) => ({
         latitude: c.latitude,
         longitude: c.longitude,
       }));
-      if (coords.length >= 2) {
-        mapRef.current?.fitToCoordinates(coords, {
+      if (allCoords.length >= 2) {
+        mapRef.current?.fitToCoordinates(allCoords, {
           edgePadding: { top: 40, right: 40, bottom: 40, left: 40 },
           animated: true,
         });
       }
     } catch (err) {
       setError({
-        message: err instanceof ApiError ? err.message : 'Impossible de calculer les itinéraires.',
+        message: err instanceof ApiError ? err.message : t.routes.computeError,
         isOffline: err instanceof ApiError ? err.isOffline : false,
+        source: 'compute',
       });
     } finally {
       setComputing(false);
     }
-  }, [fromId, toId]);
+  }, [fromId, toId, t.routes.computeError, t.routes.sameNodeError]);
+
+  const handleSwap = () => {
+    setFromId(toId);
+    setToId(fromId);
+    setComparison(null);
+  };
 
   const renderRouteCard = (route: ComputedRoute, isSelected: boolean) => {
     const isComfort = route.type === 'comfortable';
     const accent = isComfort ? theme.primary : theme.navy;
+    const routeTitle = isComfort ? t.routes.comfortable : t.routes.fastest;
 
     return (
       <Pressable
@@ -103,7 +122,7 @@ export default function RoutesScreen() {
         onPress={() => setSelected(route.type)}
         accessibilityRole="button"
         accessibilityState={{ selected: isSelected }}
-        accessibilityLabel={`${route.label}, ${route.estimated_minutes} minutes, score ${route.score}, confiance ${route.confidence} pour cent`}
+        accessibilityLabel={`${routeTitle}, ${route.estimated_minutes} ${t.routes.minutesShort}, ${t.map.score} ${route.score}, ${t.map.confidence} ${route.confidence}%`}
         style={[
           styles.routeCard,
           shadows.card,
@@ -118,16 +137,16 @@ export default function RoutesScreen() {
           <View style={styles.routeTitleRow}>
             <View style={[styles.routeDot, { backgroundColor: accent }]} />
             <Text style={[styles.routeTitle, { color: theme.text }]} allowFontScaling>
-              {route.label}
+              {routeTitle}
             </Text>
           </View>
           <Text style={[styles.routeDuration, { color: theme.text }]} allowFontScaling>
-            {route.estimated_minutes} min
+            {route.estimated_minutes} {t.routes.minutesShort}
           </Text>
         </View>
 
         <Text style={[styles.routeMeta, { color: theme.textSubtle }]} allowFontScaling>
-          {route.distance_m} m · {route.hazards_count} signalement{route.hazards_count > 1 ? 's' : ''} sur le trajet
+          {route.distance_m} m · {route.hazards_count} {t.routes.hazardsOnRoute}
         </Text>
 
         <View style={styles.metricsRow}>
@@ -136,7 +155,7 @@ export default function RoutesScreen() {
               {route.score}/100
             </Text>
             <Text style={[styles.metricLabel, { color: theme.textMuted }]} allowFontScaling>
-              Score
+              {t.map.score}
             </Text>
           </View>
           <View style={[styles.metricBox, { backgroundColor: theme.surfaceMuted }]}>
@@ -144,7 +163,7 @@ export default function RoutesScreen() {
               {route.confidence}%
             </Text>
             <Text style={[styles.metricLabel, { color: theme.textMuted }]} allowFontScaling>
-              Confiance
+              {t.map.confidence}
             </Text>
           </View>
         </View>
@@ -164,7 +183,7 @@ export default function RoutesScreen() {
   if (loadingNodes) {
     return (
       <View style={[styles.root, { backgroundColor: theme.background }]}>
-        <LoadingView message="Chargement du graphe de démonstration..." />
+        <LoadingView message={t.routes.loadingGraph} />
       </View>
     );
   }
@@ -174,7 +193,6 @@ export default function RoutesScreen() {
       style={[styles.root, { backgroundColor: theme.background }]}
       contentContainerStyle={styles.content}
     >
-      {/* Demo data badge */}
       <View
         style={[
           styles.demoBanner,
@@ -182,18 +200,21 @@ export default function RoutesScreen() {
         ]}
       >
         <Text style={[styles.demoBadge, { color: theme.primary }]} allowFontScaling>
-          DONNÉES DE DÉMONSTRATION
+          {t.common.demoBadge}
         </Text>
         <Text style={[styles.demoText, { color: theme.textMuted }]} allowFontScaling>
-          Graphe piéton simplifié de Casablanca (Dijkstra). Estimation basée sur les données disponibles.
+          {t.common.demoSubtitle} {t.common.disclaimer}.
         </Text>
       </View>
 
       {error ? (
-        <ErrorBanner message={error.message} isOffline={error.isOffline} onRetry={() => void loadGraph()} />
+        <ErrorBanner
+          message={error.message}
+          isOffline={error.isOffline}
+          onRetry={() => void (error.source === 'graph' ? loadGraph() : compute())}
+        />
       ) : null}
 
-      {/* Map preview */}
       <View
         style={[
           styles.mapCard,
@@ -206,7 +227,7 @@ export default function RoutesScreen() {
           style={styles.map}
           initialRegion={CASABLANCA_REGION}
           userInterfaceStyle={theme.isDark ? 'dark' : 'light'}
-          accessibilityLabel="Aperçu des itinéraires piétons à Casablanca"
+          accessibilityLabel={t.routes.mapA11y}
         >
           {comparison ? (
             <>
@@ -233,7 +254,7 @@ export default function RoutesScreen() {
                   longitude: comparison.from.longitude,
                 }}
                 pinColor={theme.navy}
-                title={`Départ : ${comparison.from.name}`}
+                title={`${t.routes.startMarker} : ${comparison.from.name}`}
               />
               <Marker
                 coordinate={{
@@ -241,14 +262,13 @@ export default function RoutesScreen() {
                   longitude: comparison.to.longitude,
                 }}
                 pinColor={theme.primary}
-                title={`Arrivée : ${comparison.to.name}`}
+                title={`${t.routes.endMarker} : ${comparison.to.name}`}
               />
             </>
           ) : null}
         </MapView>
       </View>
 
-      {/* Pickers */}
       <View
         style={[
           styles.card,
@@ -256,9 +276,22 @@ export default function RoutesScreen() {
           { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
         ]}
       >
-        <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
-          Départ
-        </Text>
+        <View style={styles.pickerHeader}>
+          <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
+            {t.routes.from}
+          </Text>
+          <Pressable
+            onPress={handleSwap}
+            accessibilityRole="button"
+            accessibilityLabel={t.routes.swap}
+            style={[styles.swapChip, { backgroundColor: theme.surfaceMuted }]}
+          >
+            <Text style={[styles.swapText, { color: theme.primary }]} allowFontScaling>
+              {t.routes.swap}
+            </Text>
+          </Pressable>
+        </View>
+
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nodeRow}>
           {nodes.map((node) => {
             const active = fromId === node.id;
@@ -288,7 +321,7 @@ export default function RoutesScreen() {
         </ScrollView>
 
         <Text style={[styles.sectionLabel, { color: theme.text, marginTop: spacing.md }]} allowFontScaling>
-          Arrivée
+          {t.routes.to}
         </Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nodeRow}>
           {nodes.map((node) => {
@@ -319,7 +352,7 @@ export default function RoutesScreen() {
         </ScrollView>
 
         <PrimaryButton
-          label="Comparer les itinéraires"
+          label={t.routes.compare}
           onPress={() => void compute()}
           loading={computing}
           disabled={!fromId || !toId || fromId === toId}
@@ -327,7 +360,6 @@ export default function RoutesScreen() {
         />
       </View>
 
-      {/* Route comparison cards */}
       {comparison ? (
         <View style={styles.resultsWrap}>
           {renderRouteCard(comparison.comfortable, selected === 'comfortable')}
@@ -336,7 +368,7 @@ export default function RoutesScreen() {
       ) : null}
 
       <Text style={[styles.disclaimer, { color: theme.textSubtle }]} allowFontScaling>
-        Estimation basée sur les données disponibles. Les données manquantes réduisent la confiance et ne sont jamais considérées comme favorables.
+        {t.common.disclaimerFull}
       </Text>
     </ScrollView>
   );
@@ -379,6 +411,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.xl,
     padding: spacing.lg,
+  },
+  pickerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  swapChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  swapText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   sectionLabel: {
     fontSize: 13,

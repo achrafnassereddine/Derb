@@ -14,6 +14,7 @@ import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { api, ApiError } from '../../src/api';
 import { useAuth } from '../../src/auth';
+import { useI18n } from '../../src/i18n';
 import { radius, shadows, spacing, TOUCH_TARGET, useAppTheme } from '../../src/theme';
 import {
   HAZARD_CATEGORIES,
@@ -28,6 +29,7 @@ export default function ReportScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const { user } = useAuth();
+  const { t, isRTL } = useI18n();
 
   const [category, setCategory] = useState<HazardCategory>('broken_sidewalk');
   const [severity, setSeverity] = useState<Severity>('medium');
@@ -57,13 +59,13 @@ export default function ReportScreen() {
       });
     } catch {
       setError({
-        message: 'Impossible de récupérer votre position actuelle.',
+        message: t.report.locationFetchError,
         isOffline: false,
       });
     } finally {
       setLocLoading(false);
     }
-  }, []);
+  }, [t.report.locationFetchError]);
 
   useEffect(() => {
     void fetchLocation();
@@ -75,7 +77,7 @@ export default function ReportScreen() {
       return;
     }
     if (!coords) {
-      Alert.alert('Position requise', 'Veuillez activer la localisation avant de signaler.');
+      Alert.alert(t.report.locationRequired, t.report.locationRequiredBody);
       return;
     }
 
@@ -90,14 +92,14 @@ export default function ReportScreen() {
         lng: coords.longitude,
       });
       setNote('');
-      Alert.alert('Signalement envoyé', 'Merci pour votre contribution à la carte piétonne.', [
-        { text: 'Voir la carte', onPress: () => router.push('/(tabs)') },
+      Alert.alert(t.report.successTitle, t.report.successBody, [
+        { text: t.report.viewMap, onPress: () => router.push('/(tabs)') },
       ]);
     } catch (err) {
       if (err instanceof ApiError) {
         setError({ message: err.message, isOffline: err.isOffline });
       } else {
-        setError({ message: 'Erreur lors de l’envoi du signalement.', isOffline: false });
+        setError({ message: t.report.submitError, isOffline: false });
       }
     } finally {
       setSubmitting(false);
@@ -108,8 +110,8 @@ export default function ReportScreen() {
     return (
       <View style={[styles.root, { backgroundColor: theme.background }]}>
         <PermissionDeniedView
-          title="Localisation nécessaire"
-          description="DERB utilise votre position uniquement pendant l’utilisation de l’application pour situer le signalement. Aucun historique de déplacement n’est enregistré."
+          title={t.report.permissionTitle}
+          description={t.report.permissionBody}
           onRetry={() => void fetchLocation()}
         />
       </View>
@@ -123,7 +125,7 @@ export default function ReportScreen() {
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={[styles.intro, { color: theme.textMuted }]} allowFontScaling>
-          Aidez les piétons de Casablanca en signalant un obstacle sur votre parcours.
+          {t.report.intro}
         </Text>
 
         {!user ? (
@@ -135,13 +137,13 @@ export default function ReportScreen() {
             ]}
           >
             <Text style={[styles.cardTitle, { color: theme.text }]} allowFontScaling>
-              Connexion requise
+              {t.report.authRequired}
             </Text>
             <Text style={[styles.cardBody, { color: theme.textMuted }]} allowFontScaling>
-              Connectez-vous ou créez un compte pour publier un signalement.
+              {t.report.authRequiredBody}
             </Text>
             <PrimaryButton
-              label="Aller à mon compte"
+              label={t.report.goToAccount}
               onPress={() => router.push('/(tabs)/profile')}
               style={{ marginTop: spacing.md }}
             />
@@ -150,7 +152,6 @@ export default function ReportScreen() {
 
         {error ? <ErrorBanner message={error.message} isOffline={error.isOffline} /> : null}
 
-        {/* Step 01: Category */}
         <View
           style={[
             styles.card,
@@ -161,19 +162,20 @@ export default function ReportScreen() {
           <View style={styles.stepHeader}>
             <Text style={[styles.stepNumber, { color: theme.accent }]}>01</Text>
             <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
-              Nature du problème
+              {t.report.step1}
             </Text>
           </View>
           <View style={styles.chipGrid}>
             {HAZARD_CATEGORIES.map((item) => {
               const active = category === item.value;
+              const label = t.categories[item.value];
               return (
                 <Pressable
                   key={item.value}
                   onPress={() => setCategory(item.value)}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: active }}
-                  accessibilityLabel={item.label}
+                  accessibilityLabel={label}
                   style={[
                     styles.chip,
                     {
@@ -186,7 +188,7 @@ export default function ReportScreen() {
                     style={[styles.chipLabel, { color: active ? '#FFFFFF' : theme.text }]}
                     allowFontScaling
                   >
-                    {item.label}
+                    {label}
                   </Text>
                 </Pressable>
               );
@@ -194,7 +196,6 @@ export default function ReportScreen() {
           </View>
         </View>
 
-        {/* Step 02: Severity */}
         <View
           style={[
             styles.card,
@@ -205,19 +206,20 @@ export default function ReportScreen() {
           <View style={styles.stepHeader}>
             <Text style={[styles.stepNumber, { color: theme.accent }]}>02</Text>
             <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
-              Niveau de gravité
+              {t.report.step2}
             </Text>
           </View>
           <View style={styles.severityRow}>
             {SEVERITY_OPTIONS.map((item) => {
               const active = severity === item.value;
+              const label = t.severities[item.value];
               return (
                 <Pressable
                   key={item.value}
                   onPress={() => setSeverity(item.value)}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: active }}
-                  accessibilityLabel={`Gravité ${item.label}`}
+                  accessibilityLabel={`${t.map.severityLabel} ${label}`}
                   style={[
                     styles.severityButton,
                     {
@@ -230,7 +232,7 @@ export default function ReportScreen() {
                     style={[styles.severityLabel, { color: active ? '#FFFFFF' : theme.text }]}
                     allowFontScaling
                   >
-                    {item.label}
+                    {label}
                   </Text>
                 </Pressable>
               );
@@ -238,7 +240,6 @@ export default function ReportScreen() {
           </View>
         </View>
 
-        {/* Step 03: Note */}
         <View
           style={[
             styles.card,
@@ -249,7 +250,7 @@ export default function ReportScreen() {
           <View style={styles.stepHeader}>
             <Text style={[styles.stepNumber, { color: theme.accent }]}>03</Text>
             <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
-              Précisions (facultatif)
+              {t.report.step3}
             </Text>
           </View>
           <TextInput
@@ -257,15 +258,16 @@ export default function ReportScreen() {
             onChangeText={setNote}
             maxLength={500}
             multiline
-            placeholder="Décrivez brièvement ce que vous observez."
+            placeholder={t.report.notePlaceholder}
             placeholderTextColor={theme.textSubtle}
-            accessibilityLabel="Note descriptive facultative"
+            accessibilityLabel={t.report.step3}
             style={[
               styles.input,
               {
                 backgroundColor: theme.surfaceMuted,
                 borderColor: theme.border,
                 color: theme.text,
+                textAlign: isRTL ? 'right' : 'left',
               },
             ]}
           />
@@ -274,7 +276,6 @@ export default function ReportScreen() {
           </Text>
         </View>
 
-        {/* Step 04: Location */}
         <View
           style={[
             styles.card,
@@ -285,24 +286,24 @@ export default function ReportScreen() {
           <View style={styles.stepHeader}>
             <Text style={[styles.stepNumber, { color: theme.accent }]}>04</Text>
             <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
-              Position actuelle
+              {t.report.step4}
             </Text>
           </View>
           <View style={styles.locationRow}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.locationValue, { color: theme.text }]} allowFontScaling>
                 {locLoading
-                  ? 'Localisation en cours...'
+                  ? t.report.locating
                   : coords
                     ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
-                    : 'Position indisponible'}
+                    : t.report.locationUnavailable}
               </Text>
               <Text style={[styles.locationHint, { color: theme.textSubtle }]} allowFontScaling>
-                Aucun historique de déplacement conservé.
+                {t.report.noHistory}
               </Text>
             </View>
             <PrimaryButton
-              label="Actualiser"
+              label={t.common.refresh}
               variant="secondary"
               loading={locLoading}
               onPress={() => void fetchLocation()}
@@ -311,7 +312,7 @@ export default function ReportScreen() {
         </View>
 
         <PrimaryButton
-          label={user ? 'Publier le signalement' : 'Se connecter pour publier'}
+          label={user ? t.report.submit : t.report.loginToSubmit}
           onPress={() => void handleSubmit()}
           loading={submitting}
           disabled={Boolean(user) && !coords}
@@ -319,7 +320,7 @@ export default function ReportScreen() {
         />
 
         <Text style={[styles.disclaimer, { color: theme.textSubtle }]} allowFontScaling>
-          Les signalements expirent automatiquement afin de refléter l’état réel des rues.
+          {t.report.expiryNote}
         </Text>
       </ScrollView>
     </KeyboardAvoidingView>

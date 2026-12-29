@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, clearStoredToken, getStoredToken, setStoredToken } from './api';
+import { api, ApiError, clearStoredToken, getStoredToken, setStoredToken } from './api';
 import type { User } from './types';
 
 interface AuthContextValue {
@@ -28,8 +28,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const current = await api.me();
       setUser(current);
-    } catch {
-      // Clear stale tokens on auth failure; keep session unknown if offline.
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        await clearStoredToken();
+      }
       setUser(null);
     } finally {
       setIsLoading(false);

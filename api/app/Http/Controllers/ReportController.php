@@ -5,12 +5,34 @@ namespace App\Http\Controllers;
 use App\Models\Report;
 use App\Models\Vote;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ReportController extends Controller
 {
-    public function index()
+    private function attachUserVotes(LengthAwarePaginator $paginator, ?int $userId): LengthAwarePaginator
+    {
+        $collection = $paginator->getCollection();
+
+        if (! $userId || $collection->isEmpty()) {
+            $collection->each(fn (Report $report) => $report->setAttribute('user_vote', null));
+
+            return $paginator;
+        }
+
+        $votesByReport = Vote::where('user_id', $userId)
+            ->whereIn('report_id', $collection->pluck('id'))
+            ->pluck('vote', 'report_id');
+
+        $collection->each(function (Report $report) use ($votesByReport) {
+            $report->setAttribute('user_vote', $votesByReport->get($report->id));
+        });
+
+        return $paginator;
+    }
+
+    public function index(Request $request)
     {
         $reports = Report::active()
             ->withCount([
@@ -20,6 +42,8 @@ class ReportController extends Controller
             ->with(['user:id,name'])
             ->latest()
             ->paginate(50);
+
+        $this->attachUserVotes($reports, $request->user('sanctum')?->id);
 
         return response()->json($reports);
     }
@@ -44,16 +68,24 @@ class ReportController extends Controller
             ->latest()
             ->paginate(50);
 
+        $this->attachUserVotes($reports, $request->user('sanctum')?->id);
+
         return response()->json($reports);
     }
 
-    public function show(Report $report)
+    public function show(Request $request, Report $report)
     {
         $report->load(['user:id,name']);
         $report->loadCount([
             'votes as confirms_count' => fn ($q) => $q->where('vote', 'confirm'),
             'votes as disputes_count' => fn ($q) => $q->where('vote', 'dispute'),
         ]);
+
+        $userId = $request->user('sanctum')?->id;
+        $userVote = $userId
+            ? Vote::where('user_id', $userId)->where('report_id', $report->id)->value('vote')
+            : null;
+        $report->setAttribute('user_vote', $userVote);
 
         return response()->json($report);
     }
@@ -97,6 +129,7 @@ class ReportController extends Controller
             'votes as confirms_count' => fn ($q) => $q->where('vote', 'confirm'),
             'votes as disputes_count' => fn ($q) => $q->where('vote', 'dispute'),
         ]);
+        $report->setAttribute('user_vote', null);
 
         return response()->json($report, 201);
     }
@@ -104,6 +137,12 @@ class ReportController extends Controller
     public function vote(Request $request, Report $report)
     {
         $userId = (int) $request->user()->id;
+
+        if ($report->status !== 'active' || ($report->expires_at && $report->expires_at->isPast())) {
+            return response()->json([
+                'error' => 'Impossible de voter sur un signalement inactif ou expiré.',
+            ], 422);
+        }
 
         if ($report->belongsToUser($userId)) {
             return response()->json([
@@ -119,9 +158,12 @@ class ReportController extends Controller
             ->where('report_id', $report->id)
             ->first();
 
+        $currentVote = $validated['vote'];
+
         if ($existing) {
             if ($existing->vote === $validated['vote']) {
                 $existing->delete();
+                $currentVote = null;
                 $message = 'Vote retiré.';
             } else {
                 $existing->update(['vote' => $validated['vote']]);
@@ -138,6 +180,7 @@ class ReportController extends Controller
 
         return response()->json([
             'message' => $message,
+            'user_vote' => $currentVote,
             'confirms_count' => $report->confirmsCount(),
             'disputes_count' => $report->disputesCount(),
         ]);

@@ -10,29 +10,34 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { ApiError } from '../../src/api';
 import { useAuth } from '../../src/auth';
+import { useI18n } from '../../src/i18n';
 import { radius, shadows, spacing, TOUCH_TARGET, useAppTheme } from '../../src/theme';
 import { AppIcon } from '../../components/AppIcon';
+import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { ErrorBanner, LoadingView } from '../../components/StateViews';
 
 export default function ProfileScreen() {
   const theme = useAppTheme();
+  const router = useRouter();
+  const { t, isRTL } = useI18n();
   const { user, isLoading, login, register, logout, deleteAccount } = useAuth();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [consent, setConsent] = useState(false); // Unchecked by default
+  const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<{ message: string; isOffline: boolean } | null>(null);
 
   if (isLoading) {
     return (
       <View style={[styles.root, { backgroundColor: theme.background }]}>
-        <LoadingView message="Vérification de votre session..." />
+        <LoadingView message={t.profile.verifying} />
       </View>
     );
   }
@@ -40,19 +45,19 @@ export default function ProfileScreen() {
   const handleSubmit = async () => {
     setError(null);
     if (mode === 'register' && !name.trim()) {
-      setError({ message: 'Veuillez saisir votre nom.', isOffline: false });
+      setError({ message: t.profile.missingName, isOffline: false });
       return;
     }
     if (!email.trim() || !password) {
       setError({
-        message: 'Veuillez saisir votre e-mail et votre mot de passe.',
+        message: t.profile.missingCredentials,
         isOffline: false,
       });
       return;
     }
     if (mode === 'register' && !consent) {
       setError({
-        message: 'Veuillez accepter les conditions de confidentialité avant de créer un compte.',
+        message: t.profile.missingConsent,
         isOffline: false,
       });
       return;
@@ -70,7 +75,7 @@ export default function ProfileScreen() {
       if (err instanceof ApiError) {
         setError({ message: err.message, isOffline: err.isOffline });
       } else {
-        setError({ message: 'Impossible de finaliser l’authentification.', isOffline: false });
+        setError({ message: t.profile.authError, isOffline: false });
       }
     } finally {
       setSubmitting(false);
@@ -78,37 +83,45 @@ export default function ProfileScreen() {
   };
 
   const confirmDelete = () => {
-    Alert.alert(
-      'Supprimer le compte',
-      'Votre compte sera supprimé. Vos signalements resteront anonymisés pour les statistiques.',
-      [
-        { text: 'Annuler', style: 'cancel' },
-        {
-          text: 'Supprimer',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              setSubmitting(true);
-              setError(null);
-              try {
-                await deleteAccount();
-              } catch (err) {
-                setError({
-                  message:
-                    err instanceof ApiError
-                      ? err.message
-                      : 'Impossible de supprimer le compte pour le moment.',
-                  isOffline: err instanceof ApiError ? err.isOffline : false,
-                });
-              } finally {
-                setSubmitting(false);
-              }
-            })();
-          },
+    Alert.alert(t.profile.deleteConfirmTitle, t.profile.deleteConfirmBody, [
+      { text: t.common.cancel, style: 'cancel' },
+      {
+        text: t.common.delete,
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setSubmitting(true);
+            setError(null);
+            try {
+              await deleteAccount();
+            } catch (err) {
+              setError({
+                message: err instanceof ApiError ? err.message : t.profile.deleteError,
+                isOffline: err instanceof ApiError ? err.isOffline : false,
+              });
+            } finally {
+              setSubmitting(false);
+            }
+          })();
         },
-      ]
-    );
+      },
+    ]);
   };
+
+  const languageCard = (
+    <View
+      style={[
+        styles.card,
+        shadows.card,
+        { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+      ]}
+    >
+      <Text style={[styles.sectionTitle, { color: theme.text }]} allowFontScaling>
+        {t.common.language}
+      </Text>
+      <LanguageSwitcher />
+    </View>
+  );
 
   if (user) {
     return (
@@ -139,6 +152,8 @@ export default function ProfileScreen() {
           </Text>
         </View>
 
+        {languageCard}
+
         <View
           style={[
             styles.card,
@@ -147,25 +162,31 @@ export default function ProfileScreen() {
           ]}
         >
           <Text style={[styles.sectionTitle, { color: theme.text }]} allowFontScaling>
-            Confidentialité et données
+            {t.profile.privacyTitle}
           </Text>
           <Text style={[styles.bodyText, { color: theme.textMuted }]} allowFontScaling>
-            La localisation est utilisée uniquement pendant l’ouverture de l’application, sans historique de déplacement. Votre jeton de session est conservé dans SecureStore.
+            {t.profile.privacyBody1}
           </Text>
           <View style={[styles.divider, { backgroundColor: theme.borderSubtle }]} />
           <Text style={[styles.bodyText, { color: theme.textSubtle }]} allowFontScaling>
-            Conformité loi marocaine 09-08 (CNDP) : une revue juridique est nécessaire avant toute mise en production avec de vrais utilisateurs.
+            {t.profile.privacyBody2}
           </Text>
         </View>
 
         <PrimaryButton
-          label="Se déconnecter"
+          label={t.profile.replayOnboarding}
+          variant="ghost"
+          onPress={() => router.push('/onboarding')}
+        />
+
+        <PrimaryButton
+          label={t.profile.logout}
           variant="secondary"
           onPress={() => void logout()}
         />
 
         <PrimaryButton
-          label="Supprimer mon compte"
+          label={t.profile.deleteAccount}
           variant="danger"
           loading={submitting}
           onPress={confirmDelete}
@@ -185,12 +206,14 @@ export default function ProfileScreen() {
             <Text style={styles.monogramText}>D</Text>
           </View>
           <Text style={[styles.heroTitle, { color: theme.text }]} allowFontScaling>
-            DERB
+            {t.brand}
           </Text>
           <Text style={[styles.heroSubtitle, { color: theme.textSubtle }]} allowFontScaling>
-            La ville, à hauteur de piéton.
+            {t.heroSubtitle}
           </Text>
         </View>
+
+        {languageCard}
 
         <View
           style={[
@@ -199,12 +222,7 @@ export default function ProfileScreen() {
             { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
           ]}
         >
-          <View
-            style={[
-              styles.segment,
-              { backgroundColor: theme.surfaceMuted },
-            ]}
-          >
+          <View style={[styles.segment, { backgroundColor: theme.surfaceMuted }]}>
             <Pressable
               onPress={() => {
                 setMode('login');
@@ -224,7 +242,7 @@ export default function ProfileScreen() {
                 ]}
                 allowFontScaling
               >
-                Connexion
+                {t.profile.login}
               </Text>
             </Pressable>
             <Pressable
@@ -246,7 +264,7 @@ export default function ProfileScreen() {
                 ]}
                 allowFontScaling
               >
-                Inscription
+                {t.profile.register}
               </Text>
             </Pressable>
           </View>
@@ -256,25 +274,30 @@ export default function ProfileScreen() {
           {mode === 'register' ? (
             <>
               <Text style={[styles.label, { color: theme.text }]} allowFontScaling>
-                Nom complet
+                {t.profile.fullName}
               </Text>
               <TextInput
                 value={name}
                 onChangeText={setName}
-                placeholder="Salma Benali"
+                placeholder={t.profile.fullNamePlaceholder}
                 placeholderTextColor={theme.textSubtle}
                 autoCapitalize="words"
-                accessibilityLabel="Nom complet"
+                accessibilityLabel={t.profile.fullName}
                 style={[
                   styles.input,
-                  { backgroundColor: theme.surfaceMuted, borderColor: theme.border, color: theme.text },
+                  {
+                    backgroundColor: theme.surfaceMuted,
+                    borderColor: theme.border,
+                    color: theme.text,
+                    textAlign: isRTL ? 'right' : 'left',
+                  },
                 ]}
               />
             </>
           ) : null}
 
           <Text style={[styles.label, { color: theme.text }]} allowFontScaling>
-            Adresse e-mail
+            {t.profile.email}
           </Text>
           <TextInput
             value={email}
@@ -284,27 +307,37 @@ export default function ProfileScreen() {
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
-            accessibilityLabel="Adresse e-mail"
+            accessibilityLabel={t.profile.email}
             style={[
               styles.input,
-              { backgroundColor: theme.surfaceMuted, borderColor: theme.border, color: theme.text },
+              {
+                backgroundColor: theme.surfaceMuted,
+                borderColor: theme.border,
+                color: theme.text,
+                textAlign: isRTL ? 'right' : 'left',
+              },
             ]}
           />
 
           <Text style={[styles.label, { color: theme.text }]} allowFontScaling>
-            Mot de passe
+            {t.profile.password}
           </Text>
           <TextInput
             value={password}
             onChangeText={setPassword}
-            placeholder="Minimum 8 caractères"
+            placeholder={t.profile.passwordPlaceholder}
             placeholderTextColor={theme.textSubtle}
             secureTextEntry
             autoCapitalize="none"
-            accessibilityLabel="Mot de passe"
+            accessibilityLabel={t.profile.password}
             style={[
               styles.input,
-              { backgroundColor: theme.surfaceMuted, borderColor: theme.border, color: theme.text },
+              {
+                backgroundColor: theme.surfaceMuted,
+                borderColor: theme.border,
+                color: theme.text,
+                textAlign: isRTL ? 'right' : 'left',
+              },
             ]}
           />
 
@@ -313,7 +346,7 @@ export default function ProfileScreen() {
               onPress={() => setConsent((prev) => !prev)}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: consent }}
-              accessibilityLabel="J’accepte le traitement de mes données selon la politique de confidentialité"
+              accessibilityLabel={t.profile.consent}
               style={styles.consentRow}
             >
               <View
@@ -328,18 +361,24 @@ export default function ProfileScreen() {
                 {consent ? <AppIcon name="check" size={20} color={theme.primary} /> : null}
               </View>
               <Text style={[styles.consentText, { color: theme.textMuted }]} allowFontScaling>
-                J’accepte le traitement de mes données pour la publication de signalements (la conformité à la loi 09-08 / CNDP devra être validée avant un lancement réel).
+                {t.profile.consent}
               </Text>
             </Pressable>
           ) : null}
 
           <PrimaryButton
-            label={mode === 'login' ? 'Se connecter' : 'Créer un compte'}
+            label={mode === 'login' ? t.profile.signIn : t.profile.createAccount}
             onPress={() => void handleSubmit()}
             loading={submitting}
             style={{ marginTop: spacing.xl }}
           />
         </View>
+
+        <PrimaryButton
+          label={t.profile.replayOnboarding}
+          variant="ghost"
+          onPress={() => router.push('/onboarding')}
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );

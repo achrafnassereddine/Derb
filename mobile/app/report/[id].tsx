@@ -3,11 +3,10 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { api, ApiError } from '../../src/api';
 import { useAuth } from '../../src/auth';
+import { getDateLocale, useI18n } from '../../src/i18n';
 import { radius, shadows, spacing, useAppTheme } from '../../src/theme';
 import {
-  getCategoryLabel,
   getSeverityColor,
-  getSeverityLabel,
   type HazardReport,
   type VoteChoice,
 } from '../../src/types';
@@ -19,6 +18,7 @@ export default function ReportDetailScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const { user } = useAuth();
+  const { t, language } = useI18n();
 
   const [report, setReport] = useState<HazardReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,13 +39,13 @@ export default function ReportDetailScreen() {
       setReport(data);
     } catch (err) {
       setError({
-        message: err instanceof ApiError ? err.message : 'Impossible de charger ce signalement.',
+        message: err instanceof ApiError ? err.message : t.detail.loadError,
         isOffline: err instanceof ApiError ? err.isOffline : false,
       });
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, t.detail.loadError]);
 
   useEffect(() => {
     void load();
@@ -63,23 +63,34 @@ export default function ReportDetailScreen() {
     setFeedback(null);
     try {
       const res = await api.voteReport(report.id, choice);
+      const nextVote: VoteChoice | null =
+        res.user_vote !== undefined
+          ? res.user_vote
+          : report.user_vote === choice
+            ? null
+            : choice;
+
       setReport((prev) =>
         prev
           ? {
               ...prev,
+              user_vote: nextVote,
               confirms_count: res.confirms_count ?? prev.confirms_count,
               disputes_count: res.disputes_count ?? prev.disputes_count,
             }
           : prev
       );
-      setFeedback(
-        choice === 'confirm'
-          ? 'Votre vote de confirmation a été enregistré.'
-          : 'Votre contestation a été enregistrée.'
-      );
+
+      if (nextVote === null) {
+        setFeedback(t.detail.voteRemoved);
+      } else if (nextVote === 'confirm') {
+        setFeedback(t.detail.voteConfirmed);
+      } else {
+        setFeedback(t.detail.voteDisputed);
+      }
     } catch (err) {
       setError({
-        message: err instanceof ApiError ? err.message : 'Impossible d’enregistrer votre vote.',
+        message: err instanceof ApiError ? err.message : t.detail.voteError,
         isOffline: err instanceof ApiError ? err.isOffline : false,
       });
     } finally {
@@ -90,7 +101,7 @@ export default function ReportDetailScreen() {
   if (loading) {
     return (
       <View style={[styles.root, { backgroundColor: theme.background }]}>
-        <LoadingView message="Chargement du signalement..." />
+        <LoadingView message={t.detail.loading} />
       </View>
     );
   }
@@ -99,9 +110,9 @@ export default function ReportDetailScreen() {
     return (
       <View style={[styles.root, { backgroundColor: theme.background }]}>
         <EmptyView
-          title="Signalement introuvable"
-          description={error?.message ?? 'Ce signalement a peut-être expiré ou été supprimé.'}
-          actionLabel="Réessayer"
+          title={t.detail.notFound}
+          description={error?.message ?? t.detail.notFoundBody}
+          actionLabel={t.common.retry}
           onAction={() => void load()}
         />
       </View>
@@ -109,6 +120,8 @@ export default function ReportDetailScreen() {
   }
 
   const isOwnReport = Boolean(user && report.user_id !== null && user.id === report.user_id);
+  const isExpired = Boolean(report.expires_at && new Date(report.expires_at).getTime() <= Date.now());
+  const isInactive = (report.status !== undefined && report.status !== 'active') || isExpired;
   const severityColor = getSeverityColor(report.severity);
   const confirms = report.confirms_count ?? 0;
   const disputes = report.disputes_count ?? 0;
@@ -146,13 +159,13 @@ export default function ReportDetailScreen() {
         <View style={styles.badgeRow}>
           <View style={[styles.severityBadge, { backgroundColor: severityColor }]}>
             <Text style={styles.severityBadgeText} allowFontScaling>
-              {getSeverityLabel(report.severity).toUpperCase()}
+              {t.severities[report.severity].toUpperCase()}
             </Text>
           </View>
         </View>
 
         <Text style={[styles.title, { color: theme.text }]} allowFontScaling>
-          {getCategoryLabel(report.category)}
+          {t.categories[report.category]}
         </Text>
 
         {report.note ? (
@@ -161,14 +174,14 @@ export default function ReportDetailScreen() {
           </Text>
         ) : (
           <Text style={[styles.noteMuted, { color: theme.textSubtle }]} allowFontScaling>
-            Aucune note complémentaire.
+            {t.detail.noNote}
           </Text>
         )}
 
         <View style={[styles.metaBlock, { borderTopColor: theme.borderSubtle }]}>
           <View style={styles.metaRow}>
             <Text style={[styles.metaLabel, { color: theme.textSubtle }]} allowFontScaling>
-              Coordonnées
+              {t.detail.coordinates}
             </Text>
             <Text style={[styles.metaValue, { color: theme.text }]} allowFontScaling>
               {report.latitude.toFixed(5)}, {report.longitude.toFixed(5)}
@@ -177,10 +190,10 @@ export default function ReportDetailScreen() {
           {report.created_at ? (
             <View style={styles.metaRow}>
               <Text style={[styles.metaLabel, { color: theme.textSubtle }]} allowFontScaling>
-                Publié le
+                {t.detail.publishedOn}
               </Text>
               <Text style={[styles.metaValue, { color: theme.text }]} allowFontScaling>
-                {new Date(report.created_at).toLocaleDateString('fr-FR')}
+                {new Date(report.created_at).toLocaleDateString(getDateLocale(language))}
               </Text>
             </View>
           ) : null}
@@ -195,7 +208,7 @@ export default function ReportDetailScreen() {
         ]}
       >
         <Text style={[styles.sectionTitle, { color: theme.text }]} allowFontScaling>
-          Fiabilité communautaire
+          {t.detail.reliability}
         </Text>
 
         <View style={[styles.ratioTrack, { backgroundColor: theme.surfaceMuted }]}>
@@ -215,7 +228,7 @@ export default function ReportDetailScreen() {
               {confirms}
             </Text>
             <Text style={[styles.countLabel, { color: theme.textMuted }]} allowFontScaling>
-              Confirmations
+              {t.detail.confirms}
             </Text>
           </View>
           <View style={[styles.countBox, { backgroundColor: theme.surfaceMuted }]}>
@@ -223,27 +236,38 @@ export default function ReportDetailScreen() {
               {disputes}
             </Text>
             <Text style={[styles.countLabel, { color: theme.textMuted }]} allowFontScaling>
-              Contestations
+              {t.detail.disputes}
             </Text>
           </View>
         </View>
 
         {isOwnReport ? (
           <Text style={[styles.ownNotice, { color: theme.textSubtle }]} allowFontScaling>
-            Vous ne pouvez pas voter sur votre propre signalement.
+            {t.detail.ownReport}
+          </Text>
+        ) : isInactive ? (
+          <Text style={[styles.ownNotice, { color: theme.textSubtle }]} allowFontScaling>
+            {t.detail.inactiveReport}
           </Text>
         ) : (
           <View style={styles.voteActions}>
             <PrimaryButton
-              label={user ? 'Confirmer' : 'Se connecter'}
+              label={
+                !user
+                  ? t.detail.signInToVote
+                  : report.user_vote === 'confirm'
+                    ? `✓ ${t.detail.confirm}`
+                    : t.detail.confirm
+              }
+              variant={report.user_vote === 'dispute' ? 'secondary' : 'primary'}
               onPress={() => void handleVote('confirm')}
               loading={voting === 'confirm'}
               disabled={voting !== null && voting !== 'confirm'}
               style={{ flex: 1 }}
             />
             <PrimaryButton
-              label="Contester"
-              variant="secondary"
+              label={report.user_vote === 'dispute' ? `✓ ${t.detail.dispute}` : t.detail.dispute}
+              variant={report.user_vote === 'dispute' ? 'danger' : 'secondary'}
               onPress={() => void handleVote('dispute')}
               loading={voting === 'dispute'}
               disabled={voting !== null && voting !== 'dispute'}
@@ -254,7 +278,7 @@ export default function ReportDetailScreen() {
       </View>
 
       <Text style={[styles.disclaimer, { color: theme.textSubtle }]} allowFontScaling>
-        Estimation basée sur les données disponibles. Un vote par utilisateur, modifiable à tout moment.
+        {t.detail.footer}
       </Text>
     </ScrollView>
   );

@@ -12,6 +12,7 @@ import * as Location from 'expo-location';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, ApiError } from '../../src/api';
+import { useI18n } from '../../src/i18n';
 import {
   CASABLANCA_REGION,
   radius,
@@ -21,37 +22,41 @@ import {
   useAppTheme,
 } from '../../src/theme';
 import {
-  getCategoryLabel,
   getSeverityColor,
-  getSeverityLabel,
   HAZARD_CATEGORIES,
   type HazardCategory,
   type HazardReport,
   type WalkabilityScore,
 } from '../../src/types';
 import { AppIcon } from '../../components/AppIcon';
+import { ScorePill } from '../../components/ScorePill';
 import { ErrorBanner } from '../../components/StateViews';
 
 export default function MapScreen() {
   const theme = useAppTheme();
   const router = useRouter();
+  const { t } = useI18n();
   const mapRef = useRef<MapView | null>(null);
+  const userRegionRef = useRef<Region>(CASABLANCA_REGION);
+  const permissionDeniedRef = useRef(false);
+  const hasInitializedRef = useRef(false);
 
   const [reports, setReports] = useState<HazardReport[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<HazardCategory | 'all'>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; isOffline: boolean } | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [userRegion, setUserRegion] = useState<Region>(CASABLANCA_REGION);
   const [areaScore, setAreaScore] = useState<WalkabilityScore | null>(null);
 
   const requestLocation = useCallback(async (recenter = false) => {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
+        permissionDeniedRef.current = true;
         setPermissionDenied(true);
         return null;
       }
+      permissionDeniedRef.current = false;
       setPermissionDenied(false);
       const position = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
@@ -62,7 +67,7 @@ export default function MapScreen() {
         latitudeDelta: 0.02,
         longitudeDelta: 0.02,
       };
-      setUserRegion(region);
+      userRegionRef.current = region;
       if (recenter) {
         mapRef.current?.animateToRegion(region, 450);
       }
@@ -72,42 +77,47 @@ export default function MapScreen() {
     }
   }, []);
 
-  const fetchReports = useCallback(async (coords?: { latitude: number; longitude: number }) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await api.listReports(
-        coords ? { lat: coords.latitude, lng: coords.longitude, radius: 10 } : undefined
-      );
-      setReports(data);
-      const center = coords ?? CASABLANCA_REGION;
-      const scoreData = await api.getScore(center.latitude, center.longitude, 3.0);
-      setAreaScore(scoreData);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError({ message: err.message, isOffline: err.isOffline });
-      } else {
-        setError({
-          message: 'Impossible de charger les signalements.',
-          isOffline: false,
-        });
+  const fetchReports = useCallback(
+    async (coords?: { latitude: number; longitude: number }) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await api.listReports(
+          coords ? { lat: coords.latitude, lng: coords.longitude, radius: 10 } : undefined
+        );
+        setReports(data);
+        const center = coords ?? CASABLANCA_REGION;
+        const scoreData = await api.getScore(center.latitude, center.longitude, 3.0);
+        setAreaScore(scoreData);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setError({ message: err.message, isOffline: err.isOffline });
+        } else {
+          setError({
+            message: t.map.loadError,
+            isOffline: false,
+          });
+        }
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [t.map.loadError]
+  );
 
   useEffect(() => {
     void (async () => {
       const loc = await requestLocation(false);
       await fetchReports(loc ?? undefined);
+      hasInitializedRef.current = true;
     })();
   }, [fetchReports, requestLocation]);
 
   useFocusEffect(
     useCallback(() => {
-      void fetchReports(permissionDenied ? undefined : userRegion);
-    }, [fetchReports, permissionDenied, userRegion])
+      if (!hasInitializedRef.current) return;
+      void fetchReports(permissionDeniedRef.current ? undefined : userRegionRef.current);
+    }, [fetchReports])
   );
 
   const filteredReports =
@@ -116,9 +126,12 @@ export default function MapScreen() {
       : reports.filter((r) => r.category === selectedCategory);
 
   const filters: { value: HazardCategory | 'all'; label: string }[] = [
-    { value: 'all', label: 'Tous' },
-    ...HAZARD_CATEGORIES.map((c) => ({ value: c.value, label: c.shortLabel })),
+    { value: 'all', label: t.common.all },
+    ...HAZARD_CATEGORIES.map((c) => ({ value: c.value, label: t.shortCategories[c.value] })),
   ];
+
+  const activeWord = filteredReports.length > 1 ? t.common.activePlural : t.common.active;
+  const reportWord = filteredReports.length > 1 ? t.map.reportsPlural : t.map.reports;
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
@@ -129,11 +142,13 @@ export default function MapScreen() {
         showsUserLocation={!permissionDenied}
         showsMyLocationButton={false}
         userInterfaceStyle={theme.isDark ? 'dark' : 'light'}
-        accessibilityLabel="Carte des signalements piétons à Casablanca"
+        accessibilityLabel={t.map.mapA11y}
       >
         {filteredReports.map((report) => {
           if (!report.latitude && !report.longitude) return null;
           const color = getSeverityColor(report.severity);
+          const categoryLabel = t.categories[report.category] ?? report.category;
+          const severityLabel = t.severities[report.severity] ?? report.severity;
           return (
             <Marker
               key={report.id}
@@ -141,11 +156,9 @@ export default function MapScreen() {
                 latitude: report.latitude,
                 longitude: report.longitude,
               }}
-              title={getCategoryLabel(report.category)}
-              description={`Gravité : ${getSeverityLabel(report.severity)}`}
-              accessibilityLabel={`${getCategoryLabel(report.category)}, gravité ${getSeverityLabel(
-                report.severity
-              )}`}
+              title={categoryLabel}
+              description={`${t.map.severityLabel} : ${severityLabel}`}
+              accessibilityLabel={`${categoryLabel}, ${t.map.severityLabel} ${severityLabel}`}
               onPress={() => router.push(`/report/${report.id}`)}
               onCalloutPress={() => router.push(`/report/${report.id}`)}
             >
@@ -157,7 +170,6 @@ export default function MapScreen() {
         })}
       </MapView>
 
-      {/* Top floating editorial card */}
       <SafeAreaView edges={['top']} style={styles.topOverlay} pointerEvents="box-none">
         <View
           style={[
@@ -173,17 +185,22 @@ export default function MapScreen() {
               </View>
               <View>
                 <Text style={[styles.brand, { color: theme.text }]} allowFontScaling>
-                  DERB
+                  {t.brand}
                 </Text>
                 <Text style={[styles.tagline, { color: theme.textSubtle }]} allowFontScaling>
-                  Casablanca · À hauteur de piéton
+                  {t.tagline}
                 </Text>
               </View>
             </View>
 
             <View
-              style={[styles.statusPill, { backgroundColor: error ? theme.dangerSurface : theme.primarySoft }]}
-              accessibilityLabel={error ? 'Hors ligne' : `${filteredReports.length} signalements`}
+              style={[
+                styles.statusPill,
+                { backgroundColor: error ? theme.dangerSurface : theme.primarySoft },
+              ]}
+              accessibilityLabel={
+                error ? t.common.offline : `${filteredReports.length} ${reportWord}`
+              }
             >
               <View
                 style={[
@@ -198,7 +215,7 @@ export default function MapScreen() {
                 ]}
                 allowFontScaling
               >
-                {error ? 'Hors ligne' : `${filteredReports.length} actif${filteredReports.length > 1 ? 's' : ''}`}
+                {error ? t.common.offline : `${filteredReports.length} ${activeWord}`}
               </Text>
             </View>
           </View>
@@ -216,7 +233,7 @@ export default function MapScreen() {
                   onPress={() => setSelectedCategory(item.value)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
-                  accessibilityLabel={`Filtrer par ${item.label}`}
+                  accessibilityLabel={`${t.map.filterBy} ${item.label}`}
                   style={[
                     styles.filterChip,
                     {
@@ -245,7 +262,9 @@ export default function MapScreen() {
             <ErrorBanner
               message={error.message}
               isOffline={error.isOffline}
-              onRetry={() => void fetchReports(permissionDenied ? undefined : userRegion)}
+              onRetry={() =>
+                void fetchReports(permissionDeniedRef.current ? undefined : userRegionRef.current)
+              }
             />
           </View>
         ) : null}
@@ -259,23 +278,22 @@ export default function MapScreen() {
             ]}
           >
             <Text style={[styles.noticeText, { color: theme.textMuted }]} allowFontScaling>
-              Localisation désactivée. Carte centrée sur Casablanca.
+              {t.map.locationDisabled}
             </Text>
             <Pressable
               onPress={() => void requestLocation(true)}
               accessibilityRole="button"
-              accessibilityLabel="Autoriser la localisation"
+              accessibilityLabel={t.report.allowLocation}
               style={styles.noticeAction}
             >
               <Text style={[styles.noticeActionText, { color: theme.primary }]} allowFontScaling>
-                Activer
+                {t.map.enable}
               </Text>
             </Pressable>
           </View>
         ) : null}
       </SafeAreaView>
 
-      {/* Bottom floating dock */}
       <View style={styles.bottomDock} pointerEvents="box-none">
         <View
           style={[
@@ -284,24 +302,30 @@ export default function MapScreen() {
             { backgroundColor: theme.surfaceElevated, borderColor: theme.borderSubtle },
           ]}
         >
+          {areaScore && !loading ? (
+            <ScorePill score={areaScore.score} confidence={areaScore.confidence} />
+          ) : null}
+
           <View style={{ flex: 1 }}>
             <Text style={[styles.bottomTitle, { color: theme.text }]} allowFontScaling>
               {loading
-                ? 'Actualisation...'
+                ? t.map.refreshing
                 : areaScore
-                  ? `Score ${areaScore.score}/100 · Confiance ${areaScore.confidence}%`
-                  : `${filteredReports.length} signalement${filteredReports.length > 1 ? 's' : ''}`}
+                  ? `${t.map.score} ${areaScore.score}/100 · ${t.map.confidence} ${areaScore.confidence}%`
+                  : `${filteredReports.length} ${reportWord}`}
             </Text>
             <Text style={[styles.bottomSubtitle, { color: theme.textSubtle }]} allowFontScaling>
-              Estimation basée sur les données disponibles
+              {t.common.disclaimer}
             </Text>
           </View>
 
           <View style={styles.fabRow}>
             <Pressable
-              onPress={() => void fetchReports(permissionDenied ? undefined : userRegion)}
+              onPress={() =>
+                void fetchReports(permissionDeniedRef.current ? undefined : userRegionRef.current)
+              }
               accessibilityRole="button"
-              accessibilityLabel="Actualiser les signalements"
+              accessibilityLabel={t.map.refreshA11y}
               style={({ pressed }) => [
                 styles.iconBtn,
                 {
@@ -313,7 +337,7 @@ export default function MapScreen() {
               {loading ? (
                 <ActivityIndicator size="small" color={theme.primary} />
               ) : (
-                <AppIcon name="map" size={18} color={theme.text} />
+                <AppIcon name="refresh" size={18} color={theme.text} />
               )}
             </Pressable>
 
@@ -322,11 +346,11 @@ export default function MapScreen() {
                 if (permissionDenied) {
                   void requestLocation(true);
                 } else {
-                  mapRef.current?.animateToRegion(userRegion, 450);
+                  mapRef.current?.animateToRegion(userRegionRef.current, 450);
                 }
               }}
               accessibilityRole="button"
-              accessibilityLabel="Recentrer sur ma position"
+              accessibilityLabel={t.map.recenterA11y}
               style={({ pressed }) => [
                 styles.iconBtn,
                 {
@@ -487,14 +511,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     borderWidth: 1,
     paddingVertical: spacing.md,
-    paddingLeft: spacing.lg,
-    paddingRight: spacing.md,
+    paddingHorizontal: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
   },
   bottomTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     letterSpacing: -0.2,
   },

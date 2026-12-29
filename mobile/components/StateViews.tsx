@@ -1,16 +1,20 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { radius, shadows, spacing, TOUCH_TARGET, useAppTheme } from '../src/theme';
+import { useI18n } from '../src/i18n';
 import { AppIcon } from './AppIcon';
 import { PrimaryButton } from './PrimaryButton';
 
-export function LoadingView({ message = 'Chargement...' }: { message?: string }) {
+export function LoadingView({ message }: { message?: string }) {
   const theme = useAppTheme();
+  const { t } = useI18n();
+  const label = message ?? t.common.loading;
+
   return (
-    <View style={styles.centered} accessibilityRole="progressbar" accessibilityLabel={message}>
+    <View style={styles.centered} accessibilityRole="progressbar" accessibilityLabel={label}>
       <ActivityIndicator size="large" color={theme.primary} />
       <Text style={[styles.body, { color: theme.textMuted, marginTop: spacing.md }]} allowFontScaling>
-        {message}
+        {label}
       </Text>
     </View>
   );
@@ -30,12 +34,7 @@ export function EmptyView({
   const theme = useAppTheme();
   return (
     <View style={styles.centered}>
-      <View
-        style={[
-          styles.iconCircle,
-          { backgroundColor: theme.primarySoft },
-        ]}
-      >
+      <View style={[styles.iconCircle, { backgroundColor: theme.primarySoft }]}>
         <AppIcon name="map" size={28} color={theme.primary} />
       </View>
       <Text style={[styles.title, { color: theme.text }]} allowFontScaling>
@@ -66,6 +65,8 @@ export function ErrorBanner({
   isOffline?: boolean;
 }) {
   const theme = useAppTheme();
+  const { t } = useI18n();
+
   return (
     <View
       style={[
@@ -84,7 +85,7 @@ export function ErrorBanner({
           <AppIcon name={isOffline ? 'offline' : 'alert'} size={18} color={theme.danger} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.bannerTitle, { color: theme.text }]} allowFontScaling>
-              {isOffline ? 'Serveur hors ligne' : 'Erreur de chargement'}
+              {isOffline ? t.common.offlineTitle : t.common.errorTitle}
             </Text>
             <Text style={[styles.bannerText, { color: theme.textMuted }]} allowFontScaling>
               {message}
@@ -94,14 +95,14 @@ export function ErrorBanner({
             <Pressable
               onPress={onRetry}
               accessibilityRole="button"
-              accessibilityLabel="Réessayer"
+              accessibilityLabel={t.common.retry}
               style={[
                 styles.retryPill,
                 { backgroundColor: theme.surfaceMuted, borderColor: theme.border },
               ]}
             >
               <Text style={[styles.retryLabel, { color: theme.primary }]} allowFontScaling>
-                Réessayer
+                {t.common.retry}
               </Text>
             </Pressable>
           ) : null}
@@ -121,6 +122,8 @@ export function PermissionDeniedView({
   onRetry: () => void;
 }) {
   const theme = useAppTheme();
+  const { t } = useI18n();
+
   return (
     <View style={styles.centered}>
       <View style={[styles.iconCircle, { backgroundColor: theme.dangerSurface }]}>
@@ -133,7 +136,7 @@ export function PermissionDeniedView({
         {description}
       </Text>
       <PrimaryButton
-        label="Autoriser la localisation"
+        label={t.report.allowLocation}
         onPress={onRetry}
         style={{ marginTop: spacing.xl }}
       />

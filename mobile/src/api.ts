@@ -142,7 +142,6 @@ function normalizeReport(raw: Record<string, unknown>): HazardReport {
   let longitude = Number(raw.longitude ?? 0);
 
   if ((!latitude && !longitude) && typeof raw.location === 'string') {
-    // Parse WKT "POINT(lng lat)" or "SRID=4326;POINT(lng lat)"
     const match = raw.location.match(/POINT\s*\(\s*([-\d.]+)\s+([-\d.]+)\s*\)/i);
     if (match) {
       longitude = Number(match[1]);
@@ -258,7 +257,12 @@ export const api = {
   async voteReport(
     reportId: number,
     vote: VoteChoice
-  ): Promise<{ message: string; confirms_count?: number; disputes_count?: number }> {
+  ): Promise<{
+    message: string;
+    user_vote?: VoteChoice | null;
+    confirms_count?: number;
+    disputes_count?: number;
+  }> {
     return request(`/api/reports/${reportId}/vote`, {
       method: 'POST',
       body: { vote },

@@ -10,7 +10,8 @@ export type IconName =
   | 'alert'
   | 'offline'
   | 'refresh'
-  | 'check';
+  | 'check'
+  | 'swap';
 
 export function AppIcon({
   name,
@@ -138,6 +139,45 @@ export function AppIcon({
     );
   }
 
+  if (name === 'refresh') {
+    return (
+      <View style={[styles.centered, { width: s, height: s }]}>
+        <View
+          style={{
+            width: s * 0.72,
+            height: s * 0.72,
+            borderRadius: s,
+            borderWidth: 2,
+            borderColor: color,
+            borderTopColor: 'transparent',
+            transform: [{ rotate: '45deg' }],
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            top: s * 0.14,
+            right: s * 0.14,
+            width: s * 0.26,
+            height: s * 0.26,
+            borderTopWidth: 2,
+            borderRightWidth: 2,
+            borderColor: color,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'swap') {
+    return (
+      <View style={[styles.centered, { width: s, height: s, gap: 3 }]}>
+        <View style={{ width: s * 0.62, height: 2, backgroundColor: color, borderRadius: 1 }} />
+        <View style={{ width: s * 0.62, height: 2, backgroundColor: color, borderRadius: 1 }} />
+      </View>
+    );
+  }
+
   if (name === 'route') {
     return (
       <View style={[styles.centered, { width: s, height: s }]}>
@@ -177,7 +217,6 @@ export function AppIcon({
     );
   }
 
-  // Default: 'map' or 'refresh'
   return (
     <View
       style={{

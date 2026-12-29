@@ -2,9 +2,11 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { AppIcon } from '../../components/AppIcon';
 import { useAppTheme } from '../../src/theme';
+import { useI18n } from '../../src/i18n';
 
 export default function TabsLayout() {
   const theme = useAppTheme();
+  const { t } = useI18n();
 
   return (
     <Tabs
@@ -40,36 +42,36 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Carte',
+          title: t.tabs.map,
           headerShown: false,
-          tabBarAccessibilityLabel: 'Carte des signalements',
+          tabBarAccessibilityLabel: t.tabs.map,
           tabBarIcon: ({ color, size }) => <AppIcon name="map" size={size - 3} color={color} />,
         }}
       />
       <Tabs.Screen
         name="routes"
         options={{
-          title: 'Trajets',
-          headerTitle: 'Itinéraires piétons',
-          tabBarAccessibilityLabel: 'Itinéraires de démonstration',
+          title: t.tabs.routes,
+          headerTitle: t.headers.routes,
+          tabBarAccessibilityLabel: t.headers.routes,
           tabBarIcon: ({ color, size }) => <AppIcon name="route" size={size - 3} color={color} />,
         }}
       />
       <Tabs.Screen
         name="report"
         options={{
-          title: 'Signaler',
-          headerTitle: 'Nouveau signalement',
-          tabBarAccessibilityLabel: 'Signaler un danger',
+          title: t.tabs.report,
+          headerTitle: t.headers.report,
+          tabBarAccessibilityLabel: t.headers.report,
           tabBarIcon: ({ color, size }) => <AppIcon name="plus" size={size - 3} color={color} />,
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Compte',
-          headerTitle: 'Compte',
-          tabBarAccessibilityLabel: 'Mon compte et confidentialité',
+          title: t.tabs.profile,
+          headerTitle: t.headers.profile,
+          tabBarAccessibilityLabel: t.headers.profile,
           tabBarIcon: ({ color, size }) => <AppIcon name="person" size={size - 3} color={color} />,
         }}
       />

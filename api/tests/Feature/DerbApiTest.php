@@ -127,15 +127,68 @@ class DerbApiTest extends TestCase
 
         $this->postJson("/api/reports/{$report->id}/vote", ['vote' => 'confirm'])
             ->assertStatus(200)
-            ->assertJsonFragment(['confirms_count' => 1, 'disputes_count' => 0]);
+            ->assertJsonFragment(['confirms_count' => 1, 'disputes_count' => 0, 'user_vote' => 'confirm']);
 
         $this->postJson("/api/reports/{$report->id}/vote", ['vote' => 'dispute'])
             ->assertStatus(200)
-            ->assertJsonFragment(['confirms_count' => 0, 'disputes_count' => 1]);
+            ->assertJsonFragment(['confirms_count' => 0, 'disputes_count' => 1, 'user_vote' => 'dispute']);
 
         $this->postJson("/api/reports/{$report->id}/vote", ['vote' => 'dispute'])
             ->assertStatus(200)
-            ->assertJsonFragment(['confirms_count' => 0, 'disputes_count' => 0]);
+            ->assertJsonFragment(['confirms_count' => 0, 'disputes_count' => 0, 'user_vote' => null]);
+    }
+
+    public function test_show_report_returns_authenticated_user_vote(): void
+    {
+        $owner = User::factory()->create();
+        $voter = User::factory()->create();
+        $report = Report::create([
+            'user_id' => $owner->id,
+            'category' => 'broken_sidewalk',
+            'severity' => 'medium',
+            'latitude' => 33.5731,
+            'longitude' => -7.5898,
+            'status' => 'active',
+            'expires_at' => now()->addDays(14),
+        ]);
+
+        Sanctum::actingAs($voter);
+        $this->postJson("/api/reports/{$report->id}/vote", ['vote' => 'confirm'])->assertStatus(200);
+
+        $this->getJson("/api/reports/{$report->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('user_vote', 'confirm');
+    }
+
+    public function test_cannot_vote_on_expired_or_inactive_report(): void
+    {
+        $owner = User::factory()->create();
+        $voter = User::factory()->create();
+
+        $expired = Report::create([
+            'user_id' => $owner->id,
+            'category' => 'parked_car',
+            'severity' => 'low',
+            'latitude' => 33.5731,
+            'longitude' => -7.5898,
+            'status' => 'active',
+            'expires_at' => now()->subHour(),
+        ]);
+
+        $resolved = Report::create([
+            'user_id' => $owner->id,
+            'category' => 'construction',
+            'severity' => 'high',
+            'latitude' => 33.5732,
+            'longitude' => -7.5899,
+            'status' => 'resolved',
+            'expires_at' => now()->addDays(10),
+        ]);
+
+        Sanctum::actingAs($voter);
+
+        $this->postJson("/api/reports/{$expired->id}/vote", ['vote' => 'confirm'])->assertStatus(422);
+        $this->postJson("/api/reports/{$resolved->id}/vote", ['vote' => 'confirm'])->assertStatus(422);
     }
 
     public function test_expired_reports_are_excluded_from_near_listing(): void
