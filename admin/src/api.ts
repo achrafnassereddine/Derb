@@ -10,7 +10,14 @@ import type {
   ReportStatus,
 } from './types';
 
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim();
+const isLocalHost =
+  typeof window !== 'undefined' &&
+  ['localhost', '127.0.0.1'].includes(window.location.hostname);
+if (!rawApiUrl && import.meta.env.PROD && !isLocalHost) {
+  throw new Error('VITE_API_URL must be set for non-localhost production builds.');
+}
+const API_BASE = (rawApiUrl || 'http://127.0.0.1:8000').replace(/\/+$/, '').replace(/\/api$/, '');
 const TOKEN_KEY = 'derb_admin_token';
 
 export class AdminApiError extends Error {
@@ -59,6 +66,12 @@ async function request<T>(path: string, options: RequestInit = {}, timeoutMs = 1
   };
 
   const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (options.signal?.aborted) {
+    controller.abort();
+  } else {
+    options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  }
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
   let response: Response;
@@ -66,7 +79,7 @@ async function request<T>(path: string, options: RequestInit = {}, timeoutMs = 1
     response = await fetch(`${API_BASE}${path}`, {
       ...options,
       headers,
-      signal: options.signal ?? controller.signal,
+      signal: controller.signal,
     });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
@@ -75,12 +88,22 @@ async function request<T>(path: string, options: RequestInit = {}, timeoutMs = 1
     throw new AdminApiError('Impossible de joindre le serveur API.', 0);
   } finally {
     window.clearTimeout(timer);
+    options.signal?.removeEventListener('abort', onExternalAbort);
   }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401 && token) {
+      clearToken();
+    }
+    const fallbackMessage =
+      response.status === 429
+        ? 'Trop de requêtes. Veuillez patienter un instant.'
+        : response.status >= 500
+          ? 'Une erreur serveur est survenue.'
+          : `Erreur HTTP ${response.status}`;
     throw new AdminApiError(
-      data.error || data.message || `Erreur HTTP ${response.status}`,
+      response.status === 429 ? fallbackMessage : data.error || data.message || fallbackMessage,
       response.status
     );
   }

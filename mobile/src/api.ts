@@ -135,15 +135,17 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       errors?: Record<string, string[]>;
     };
     const message =
-      payload.error ||
-      payload.message ||
-      (response.status === 401
-        ? 'Session expirée ou identifiants invalides.'
-        : response.status === 403
-          ? 'Action non autorisée.'
-          : response.status === 422
-            ? 'Veuillez vérifier les informations saisies.'
-            : 'Une erreur serveur est survenue.');
+      response.status === 429
+        ? 'Trop de requêtes. Veuillez patienter un instant.'
+        : payload.error ||
+          payload.message ||
+          (response.status === 401
+            ? 'Session expirée ou identifiants invalides.'
+            : response.status === 403
+              ? 'Action non autorisée.'
+              : response.status === 422
+                ? 'Veuillez vérifier les informations saisies.'
+                : 'Une erreur serveur est survenue.');
     throw new ApiError(message, {
       status: response.status,
       fieldErrors: payload.errors,
