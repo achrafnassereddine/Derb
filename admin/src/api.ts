@@ -50,7 +50,7 @@ function buildFilterParams(filters: Partial<ReportFilters>, includePaging = true
   return params;
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}, timeoutMs = 15000): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -58,10 +58,24 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+      signal: options.signal ?? controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new AdminApiError('Délai d’attente dépassé. Vérifiez que l’API répond.', 0);
+    }
+    throw new AdminApiError('Impossible de joindre le serveur API.', 0);
+  } finally {
+    window.clearTimeout(timer);
+  }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -136,12 +150,27 @@ export const adminApi = {
   async exportCsv(filters: ReportFilters): Promise<void> {
     const token = getToken();
     const q = buildFilterParams(filters, false).toString();
-    const response = await fetch(`${API_BASE}/api/admin/reports/export${q ? `?${q}` : ''}`, {
-      headers: {
-        Accept: 'text/csv',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 30000);
+
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}/api/admin/reports/export${q ? `?${q}` : ''}`, {
+        headers: {
+          Accept: 'text/csv',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new AdminApiError('L’export CSV a expiré. Réessayez avec un filtre plus précis.', 0);
+      }
+      throw new AdminApiError('Impossible de joindre le serveur API pour l’export.', 0);
+    } finally {
+      window.clearTimeout(timer);
+    }
+
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new AdminApiError(
@@ -157,6 +186,6 @@ export const adminApi = {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 };

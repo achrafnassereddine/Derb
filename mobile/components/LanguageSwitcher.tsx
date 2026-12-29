@@ -27,6 +27,7 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
           <Pressable
             key={item.code}
             onPress={() => setLanguage(item.code)}
+            hitSlop={compact ? 6 : undefined}
             accessibilityRole="radio"
             accessibilityState={{ checked: active }}
             accessibilityLabel={
@@ -34,10 +35,11 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
             }
             style={[
               compact ? styles.compactItem : styles.item,
-              active ? { backgroundColor: theme.navy } : null,
+              active ? { backgroundColor: theme.primaryFill } : null,
             ]}
           >
             <Text
+              allowFontScaling
               style={[
                 compact ? styles.compactLabel : styles.label,
                 { color: active ? '#FFFFFF' : theme.textMuted },
@@ -61,8 +63,8 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   compactItem: {
-    minWidth: 32,
-    height: 28,
+    minWidth: 34,
+    minHeight: 34,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',

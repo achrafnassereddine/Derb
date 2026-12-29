@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -30,6 +30,7 @@ export default function ReportDetailScreen() {
     status?: number;
   } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const loadRequestIdRef = useRef(0);
 
   const load = useCallback(async () => {
     const reportId = Number(id);
@@ -37,19 +38,22 @@ export default function ReportDetailScreen() {
       setLoading(false);
       return;
     }
+    const reqId = ++loadRequestIdRef.current;
     setLoading(true);
     setError(null);
     try {
       const data = await api.getReport(reportId);
+      if (loadRequestIdRef.current !== reqId) return;
       setReport(data);
     } catch (err) {
+      if (loadRequestIdRef.current !== reqId) return;
       setError({
         message: err instanceof ApiError ? err.message : t.detail.loadError,
         isOffline: err instanceof ApiError ? err.isOffline : false,
         status: err instanceof ApiError ? err.status : undefined,
       });
     } finally {
-      setLoading(false);
+      if (loadRequestIdRef.current === reqId) setLoading(false);
     }
   }, [id, t.detail.loadError]);
 
@@ -174,6 +178,7 @@ export default function ReportDetailScreen() {
             { backgroundColor: theme.primarySoft, borderColor: theme.accent },
           ]}
           accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
         >
           <Text style={[styles.feedbackText, { color: theme.primary }]} allowFontScaling>
             {feedback}
@@ -204,7 +209,7 @@ export default function ReportDetailScreen() {
           userInterfaceStyle={theme.isDark ? 'dark' : 'light'}
           accessibilityLabel={t.detail.miniMapA11y}
         >
-          <Marker coordinate={{ latitude: report.latitude, longitude: report.longitude }}>
+          <Marker coordinate={{ latitude: report.latitude, longitude: report.longitude }} tracksViewChanges={false}>
             <View style={[styles.markerOuter, { borderColor: severityColor }]}>
               <View style={[styles.markerInner, { backgroundColor: severityColor }]} />
             </View>

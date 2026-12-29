@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -9,8 +11,10 @@ import {
 } from 'react-native';
 import MapView, { Marker, type Region } from 'react-native-maps';
 import * as Location from 'expo-location';
+import * as SecureStore from 'expo-secure-store';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ONBOARDING_STORAGE_KEY } from '../onboarding';
 import { api, ApiError } from '../../src/api';
 import { useI18n } from '../../src/i18n';
 import {
@@ -40,6 +44,7 @@ export default function MapScreen() {
   const userRegionRef = useRef<Region>(CASABLANCA_REGION);
   const permissionDeniedRef = useRef(false);
   const hasInitializedRef = useRef(false);
+  const initializingRef = useRef(false);
   const reportsRequestIdRef = useRef(0);
 
   const [reports, setReports] = useState<HazardReport[]>([]);
@@ -47,14 +52,19 @@ export default function MapScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; isOffline: boolean } | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [canAskAgain, setCanAskAgain] = useState(true);
   const [areaScore, setAreaScore] = useState<WalkabilityScore | null>(null);
 
-  const requestLocation = useCallback(async (recenter = false) => {
+  const requestLocation = useCallback(async (recenter = false, openSettingsIfBlocked = false) => {
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      setCanAskAgain(perm.canAskAgain);
+      if (perm.status !== 'granted') {
         permissionDeniedRef.current = true;
         setPermissionDenied(true);
+        if (openSettingsIfBlocked && !perm.canAskAgain) {
+          await Linking.openSettings();
+        }
         return null;
       }
       permissionDeniedRef.current = false;
@@ -116,20 +126,52 @@ export default function MapScreen() {
     [t.map.loadError]
   );
 
-  useEffect(() => {
-    void (async () => {
-      const loc = await requestLocation(false);
-      await fetchReports(loc ?? undefined);
+  const initializeMap = useCallback(async () => {
+    if (hasInitializedRef.current || initializingRef.current) return;
+    initializingRef.current = true;
+    try {
+      const completed = await SecureStore.getItemAsync(ONBOARDING_STORAGE_KEY).catch(() => 'true');
+      if (completed !== 'true') return;
       hasInitializedRef.current = true;
-    })();
+      const loc = await requestLocation(false, false);
+      await fetchReports(loc ?? undefined);
+    } finally {
+      initializingRef.current = false;
+    }
   }, [fetchReports, requestLocation]);
+
+  useEffect(() => {
+    void initializeMap();
+  }, [initializeMap]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!hasInitializedRef.current) return;
+      if (!hasInitializedRef.current) {
+        void initializeMap();
+        return;
+      }
       void fetchReports(permissionDeniedRef.current ? undefined : userRegionRef.current);
-    }, [fetchReports])
+    }, [fetchReports, initializeMap])
   );
+
+  useEffect(() => {
+    if (!permissionDenied) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void (async () => {
+        try {
+          const perm = await Location.getForegroundPermissionsAsync();
+          if (perm.status === 'granted') {
+            const loc = await requestLocation(true, false);
+            await fetchReports(loc ?? undefined);
+          }
+        } catch {
+          // Ignore permission check errors on resume.
+        }
+      })();
+    });
+    return () => sub.remove();
+  }, [fetchReports, permissionDenied, requestLocation]);
 
   const filteredReports =
     selectedCategory === 'all'
@@ -156,6 +198,7 @@ export default function MapScreen() {
         ref={mapRef}
         style={styles.map}
         initialRegion={CASABLANCA_REGION}
+        mapPadding={{ top: 156, right: 0, bottom: 112, left: 0 }}
         showsUserLocation={!permissionDenied}
         showsMyLocationButton={false}
         userInterfaceStyle={theme.isDark ? 'dark' : 'light'}
@@ -247,6 +290,7 @@ export default function MapScreen() {
               return (
                 <Pressable
                   onPress={() => setSelectedCategory(item.value)}
+                  hitSlop={{ top: 4, bottom: 4 }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                   accessibilityLabel={`${t.map.filterBy} ${item.label}`}
@@ -297,13 +341,37 @@ export default function MapScreen() {
               {t.map.locationDisabled}
             </Text>
             <Pressable
-              onPress={() => void requestLocation(true)}
+              onPress={() => void requestLocation(true, true)}
               accessibilityRole="button"
-              accessibilityLabel={t.report.allowLocation}
+              accessibilityLabel={canAskAgain ? t.report.allowLocation : t.report.openSettings}
               style={styles.noticeAction}
             >
               <Text style={[styles.noticeActionText, { color: theme.primary }]} allowFontScaling>
-                {t.map.enable}
+                {canAskAgain ? t.map.enable : t.map.openSettings}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {!loading && !error && reports.length > 0 && validReports.length === 0 && selectedCategory !== 'all' ? (
+          <View
+            style={[
+              styles.noticeCard,
+              shadows.card,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.borderSubtle },
+            ]}
+          >
+            <Text style={[styles.noticeText, { color: theme.textMuted }]} allowFontScaling>
+              {t.map.emptyFilterBody}
+            </Text>
+            <Pressable
+              onPress={() => setSelectedCategory('all')}
+              accessibilityRole="button"
+              accessibilityLabel={t.common.clearFilter}
+              style={styles.noticeAction}
+            >
+              <Text style={[styles.noticeActionText, { color: theme.primary }]} allowFontScaling>
+                {t.common.clearFilter}
               </Text>
             </Pressable>
           </View>
@@ -360,7 +428,7 @@ export default function MapScreen() {
             <Pressable
               onPress={() => {
                 if (permissionDenied) {
-                  void requestLocation(true);
+                  void requestLocation(true, true);
                 } else {
                   mapRef.current?.animateToRegion(userRegionRef.current, 450);
                 }
@@ -478,7 +546,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   filterChip: {
-    minHeight: 36,
+    minHeight: 40,
     paddingHorizontal: 14,
     borderRadius: radius.pill,
     borderWidth: 1,

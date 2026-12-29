@@ -5,7 +5,7 @@
   --surface-hover: #f8fafc;
   --text: #0f172a;
   --text-muted: #475569;
-  --text-subtle: #64748b;
+  --text-subtle: #526071;
   --border: #e2e8f0;
   --primary: #0f766e;
   --primary-soft: rgba(15, 118, 110, 0.12);
@@ -339,9 +339,16 @@ textarea {
 .input:focus,
 .select:focus,
 .textarea:focus,
-.btn:focus-visible {
+.btn:focus-visible,
+.nav-item:focus-visible,
+.sidebar-btn:focus-visible,
+.kpi-card:focus-visible,
+.activity-item:focus-visible,
+.tab-btn:focus-visible,
+.spatial-pin:focus-visible,
+tr.clickable-row:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .btn {
@@ -584,11 +591,19 @@ textarea {
   margin-top: 2px;
 }
 
+.tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
 .tabs-row {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
 }
 
 .tab-btn {
@@ -867,6 +882,19 @@ tr.selected-row td {
   border-radius: 999px;
 }
 
+.legend-line {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 3px solid var(--map-edge);
+  border-radius: 2px;
+}
+
+.legend-line-dashed {
+  border-top-color: var(--danger);
+  border-top-style: dashed;
+}
+
 .legend-note {
   margin-left: auto;
   font-size: 11px;
@@ -1024,5 +1052,48 @@ tr.selected-row td {
 
   .main {
     padding: 18px 16px 48px;
+  }
+}
+
+@media (max-width: 600px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filter-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .bar-row {
+    grid-template-columns: 112px 1fr 32px;
+  }
+
+  .detail-kv {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .drawer {
+    max-width: 100%;
+  }
+
+  .toast {
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .kpi-card:hover {
+    transform: none;
   }
 }

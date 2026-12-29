@@ -42,6 +42,9 @@ const TRANSLATIONS = {
       demoSubtitle: 'Graphe piéton simplifié de Casablanca (Dijkstra).',
       language: 'Langue',
       reportNow: 'Signaler',
+      clearFilter: 'Tout afficher',
+      showPassword: 'Voir',
+      hidePassword: 'Masquer',
     },
     categories: {
       broken_sidewalk: 'Trottoir dégradé',
@@ -77,9 +80,9 @@ const TRANSLATIONS = {
       slide2Title: 'Comparez vos itinéraires',
       slide2Body:
         'Choisissez entre le trajet le plus rapide ou le plus confortable en évitant les signalements actifs.',
-      slide3Title: 'Choisissez votre langue',
+      slide3Title: 'Fiabilité communautaire',
       slide3Body:
-        'Sélectionnez le français, l’anglais ou l’arabe (RTL). Votre choix est mémorisé automatiquement.',
+        'Confirmez ou contestez les signalements sur le terrain pour maintenir une carte fiable et à jour.',
       slide4Title: 'Confidentialité & loi 09-08',
       slide4Body:
         'Votre position n’est utilisée que pendant l’ouverture de l’application, sans historique de déplacement.',
@@ -99,6 +102,8 @@ const TRANSLATIONS = {
       refreshA11y: 'Actualiser les signalements',
       recenterA11y: 'Recentrer sur ma position',
       filterBy: 'Filtrer par',
+      openSettings: 'Réglages',
+      emptyFilterBody: 'Aucun signalement pour cette catégorie dans la zone.',
     },
     routes: {
       loadingGraph: 'Chargement du graphe de démonstration...',
@@ -119,6 +124,9 @@ const TRANSLATIONS = {
       endMarker: 'Arrivée',
       mapA11y: 'Aperçu des itinéraires piétons à Casablanca',
       minutesShort: 'min',
+      legendComfortable: 'Confortable',
+      legendFastest: 'Rapide',
+      legendHazard: 'Obstacle',
     },
     report: {
       intro: 'Aidez les piétons de Casablanca en signalant un obstacle sur votre parcours.',
@@ -184,6 +192,9 @@ const TRANSLATIONS = {
       authError: 'Impossible de finaliser l’authentification.',
       deleteError: 'Impossible de supprimer le compte pour le moment.',
       replayOnboarding: 'Revoir la présentation',
+      invalidEmail: 'Veuillez saisir une adresse e-mail valide.',
+      passwordTooShort: 'Le mot de passe doit contenir au moins 8 caractères.',
+      sessionOfflineNotice: 'Session enregistrée mais le serveur est injoignable. Réessayez dès que la connexion revient.',
     },
     detail: {
       loading: 'Chargement du signalement...',
@@ -253,6 +264,9 @@ const TRANSLATIONS = {
       demoSubtitle: 'Simplified pedestrian graph for Casablanca (Dijkstra).',
       language: 'Language',
       reportNow: 'Report',
+      clearFilter: 'Show all',
+      showPassword: 'Show',
+      hidePassword: 'Hide',
     },
     categories: {
       broken_sidewalk: 'Broken sidewalk',
@@ -288,9 +302,9 @@ const TRANSLATIONS = {
       slide2Title: 'Compare your routes',
       slide2Body:
         'Choose between the fastest path or the most comfortable one that avoids active hazards.',
-      slide3Title: 'Choose your language',
+      slide3Title: 'Community reliability',
       slide3Body:
-        'Select French, English, or Arabic (RTL). Your preference is saved automatically.',
+        'Confirm or dispute street reports on the ground to keep the pedestrian map accurate and up to date.',
       slide4Title: 'Privacy & Law 09-08',
       slide4Body:
         'Your location is used only while the app is open, with no travel history recorded.',
@@ -310,6 +324,8 @@ const TRANSLATIONS = {
       refreshA11y: 'Refresh reports',
       recenterA11y: 'Recenter on my location',
       filterBy: 'Filter by',
+      openSettings: 'Settings',
+      emptyFilterBody: 'No reports in this category around this area.',
     },
     routes: {
       loadingGraph: 'Loading demo graph...',
@@ -330,6 +346,9 @@ const TRANSLATIONS = {
       endMarker: 'Destination',
       mapA11y: 'Pedestrian routes preview in Casablanca',
       minutesShort: 'min',
+      legendComfortable: 'Comfortable',
+      legendFastest: 'Fastest',
+      legendHazard: 'Hazard',
     },
     report: {
       intro: 'Help pedestrians in Casablanca by reporting an obstacle on your walk.',
@@ -395,6 +414,9 @@ const TRANSLATIONS = {
       authError: 'Unable to complete authentication.',
       deleteError: 'Unable to delete your account right now.',
       replayOnboarding: 'Replay onboarding',
+      invalidEmail: 'Please enter a valid email address.',
+      passwordTooShort: 'Password must be at least 8 characters.',
+      sessionOfflineNotice: 'Your session is saved, but the server is unreachable. Retry once you are back online.',
     },
     detail: {
       loading: 'Loading report...',
@@ -464,6 +486,9 @@ const TRANSLATIONS = {
       demoSubtitle: 'مخطط مبسط لممرات المشاة بالدار البيضاء (Dijkstra).',
       language: 'اللغة',
       reportNow: 'إبلاغ',
+      clearFilter: 'عرض الكل',
+      showPassword: 'إظهار',
+      hidePassword: 'إخفاء',
     },
     categories: {
       broken_sidewalk: 'رصيف متضرر',
@@ -499,9 +524,9 @@ const TRANSLATIONS = {
       slide2Title: 'قارن مساراتك',
       slide2Body:
         'اختر بين المسار الأسرع أو المسار الأكثر راحة مع تجنب البلاغات النشطة.',
-      slide3Title: 'اختر لغتك',
+      slide3Title: 'موثوقية المجتمع',
       slide3Body:
-        'اختر الفرنسية أو الإنجليزية أو العربية (من اليمين إلى اليسار). يتم حفظ اختيارك تلقائياً.',
+        'أكّد البلاغات أو اعترض عليها ميدانياً للحفاظ على خريطة دقيقة ومحدّثة للراجلين.',
       slide4Title: 'الخصوصية والقانون 09-08',
       slide4Body:
         'يُستخدم موقعك فقط أثناء فتح التطبيق، ولا يتم تسجيل أي سجل لتنقلاتك.',
@@ -521,6 +546,8 @@ const TRANSLATIONS = {
       refreshA11y: 'تحديث البلاغات',
       recenterA11y: 'إعادة التمركز على موقعي',
       filterBy: 'تصفية حسب',
+      openSettings: 'الإعدادات',
+      emptyFilterBody: 'لا توجد بلاغات لهذه الفئة في هذه المنطقة.',
     },
     routes: {
       loadingGraph: 'جارٍ تحميل المخطط التجريبي...',
@@ -541,6 +568,9 @@ const TRANSLATIONS = {
       endMarker: 'الوصول',
       mapA11y: 'معاينة مسارات المشاة في الدار البيضاء',
       minutesShort: 'د',
+      legendComfortable: 'الأكثر راحة',
+      legendFastest: 'الأسرع',
+      legendHazard: 'عائق',
     },
     report: {
       intro: 'ساعد المشاة في الدار البيضاء عبر الإبلاغ عن عائق في طريقك.',
@@ -605,6 +635,9 @@ const TRANSLATIONS = {
       authError: 'تعذر إتمام عملية المصادقة.',
       deleteError: 'تعذر حذف الحساب في الوقت الحالي.',
       replayOnboarding: 'إعادة عرض المقدمة',
+      invalidEmail: 'يرجى إدخال بريد إلكتروني صحيح.',
+      passwordTooShort: 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.',
+      sessionOfflineNotice: 'جلستك محفوظة لكن الخادم غير متصل حالياً. أعد المحاولة عند عودة الاتصال.',
     },
     detail: {
       loading: 'جارٍ تحميل البلاغ...',
@@ -652,6 +685,7 @@ export function getDateLocale(language: Language): string {
 interface LanguageContextValue {
   language: Language;
   isRTL: boolean;
+  isLoaded: boolean;
   t: TranslationBundle;
   setLanguage: (lang: Language) => void;
 }
@@ -660,6 +694,7 @@ const LanguageContext = createContext<LanguageContextValue | null>(null);
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<Language>('fr');
+  const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -670,6 +705,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {
         // Default to French when storage is unavailable.
+      } finally {
+        setIsLoaded(true);
       }
     })();
   }, []);
@@ -683,10 +720,11 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     () => ({
       language,
       isRTL: language === 'ar',
+      isLoaded,
       t: TRANSLATIONS[language],
       setLanguage,
     }),
-    [language, setLanguage]
+    [isLoaded, language, setLanguage]
   );
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;

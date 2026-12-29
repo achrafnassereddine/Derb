@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -24,12 +24,16 @@ export default function ProfileScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const { t, isRTL } = useI18n();
-  const { user, isLoading, login, register, logout, deleteAccount } = useAuth();
+  const { user, isLoading, sessionOffline, login, register, logout, deleteAccount, refreshUser } =
+    useAuth();
+  const emailRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const passwordRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<{ message: string; isOffline: boolean } | null>(null);
@@ -51,6 +55,20 @@ export default function ProfileScreen() {
     if (!email.trim() || !password) {
       setError({
         message: t.profile.missingCredentials,
+        isOffline: false,
+      });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError({
+        message: t.profile.invalidEmail,
+        isOffline: false,
+      });
+      return;
+    }
+    if (mode === 'register' && password.length < 8) {
+      setError({
+        message: t.profile.passwordTooShort,
         isOffline: false,
       });
       return;
@@ -199,9 +217,17 @@ export default function ProfileScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.root, { backgroundColor: theme.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {sessionOffline ? (
+          <ErrorBanner
+            message={t.profile.sessionOfflineNotice}
+            isOffline
+            onRetry={() => void refreshUser()}
+          />
+        ) : null}
+
         <View style={styles.brandHero}>
           <View style={[styles.monogram, { backgroundColor: theme.navy }]}>
             <Text style={styles.monogramText}>D</Text>
@@ -285,6 +311,10 @@ export default function ProfileScreen() {
                 placeholder={t.profile.fullNamePlaceholder}
                 placeholderTextColor={theme.textSubtle}
                 autoCapitalize="words"
+                autoComplete="name"
+                textContentType="name"
+                returnKeyType="next"
+                onSubmitEditing={() => emailRef.current?.focus()}
                 accessibilityLabel={t.profile.fullName}
                 style={[
                   styles.input,
@@ -303,6 +333,7 @@ export default function ProfileScreen() {
             {t.profile.email}
           </Text>
           <TextInput
+            ref={emailRef}
             value={email}
             onChangeText={setEmail}
             placeholder="nom@exemple.ma"
@@ -310,6 +341,10 @@ export default function ProfileScreen() {
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
+            autoComplete="email"
+            textContentType="emailAddress"
+            returnKeyType="next"
+            onSubmitEditing={() => passwordRef.current?.focus()}
             accessibilityLabel={t.profile.email}
             style={[
               styles.input,
@@ -325,25 +360,48 @@ export default function ProfileScreen() {
           <Text style={[styles.label, { color: theme.text }]} allowFontScaling>
             {t.profile.password}
           </Text>
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            placeholder={t.profile.passwordPlaceholder}
-            placeholderTextColor={theme.textSubtle}
-            secureTextEntry
-            autoCorrect={false}
-            autoCapitalize="none"
-            accessibilityLabel={t.profile.password}
+          <View
             style={[
-              styles.input,
-              {
-                backgroundColor: theme.surfaceMuted,
-                borderColor: theme.border,
-                color: theme.text,
-                textAlign: isRTL ? 'right' : 'left',
-              },
+              styles.passwordWrap,
+              { backgroundColor: theme.surfaceMuted, borderColor: theme.border },
             ]}
-          />
+          >
+            <TextInput
+              ref={passwordRef}
+              value={password}
+              onChangeText={setPassword}
+              placeholder={t.profile.passwordPlaceholder}
+              placeholderTextColor={theme.textSubtle}
+              secureTextEntry={!showPassword}
+              autoCorrect={false}
+              autoCapitalize="none"
+              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+              textContentType={mode === 'register' ? 'newPassword' : 'password'}
+              returnKeyType="done"
+              onSubmitEditing={() => {
+                if (mode === 'login' || consent) void handleSubmit();
+              }}
+              accessibilityLabel={t.profile.password}
+              style={[
+                styles.passwordInput,
+                {
+                  color: theme.text,
+                  textAlign: isRTL ? 'right' : 'left',
+                },
+              ]}
+            />
+            <Pressable
+              onPress={() => setShowPassword((prev) => !prev)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: showPassword }}
+              accessibilityLabel={showPassword ? t.common.hidePassword : t.common.showPassword}
+              style={styles.passwordToggle}
+            >
+              <Text style={[styles.passwordToggleText, { color: theme.primary }]} allowFontScaling>
+                {showPassword ? t.common.hidePassword : t.common.showPassword}
+              </Text>
+            </Pressable>
+          </View>
 
           {mode === 'register' ? (
             <Pressable
@@ -498,6 +556,28 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     fontSize: 15,
+  },
+  passwordWrap: {
+    minHeight: TOUCH_TARGET + 4,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  passwordInput: {
+    flex: 1,
+    minHeight: TOUCH_TARGET + 2,
+    paddingHorizontal: spacing.md,
+    fontSize: 15,
+  },
+  passwordToggle: {
+    minHeight: TOUCH_TARGET,
+    paddingHorizontal: spacing.md,
+    justifyContent: 'center',
+  },
+  passwordToggleText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   consentRow: {
     flexDirection: 'row',

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
@@ -13,7 +13,7 @@ function RootNavigator() {
   const theme = useAppTheme();
   const router = useRouter();
   const segments = useSegments();
-  const { t, isRTL } = useI18n();
+  const { t, isRTL, isLoaded: langLoaded } = useI18n();
 
   const [onboardingChecked, setOnboardingChecked] = useState(false);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
@@ -33,14 +33,26 @@ function RootNavigator() {
     })();
   }, []);
 
+  const currentRoot = segments[0] as string | undefined;
+  const ready = onboardingChecked && langLoaded;
+  const redirectingToOnboarding = ready && needsOnboarding && currentRoot !== 'onboarding';
+
   useEffect(() => {
-    if (!onboardingChecked || !needsOnboarding) return;
-    const currentRoot = segments[0] as string | undefined;
-    if (currentRoot !== 'onboarding') {
-      router.replace('/onboarding');
+    if (!ready || !needsOnboarding) return;
+    if (currentRoot === 'onboarding') {
+      setNeedsOnboarding(false);
+      return;
     }
-    setNeedsOnboarding(false);
-  }, [onboardingChecked, needsOnboarding, segments, router]);
+    router.replace('/onboarding');
+  }, [currentRoot, needsOnboarding, ready, router]);
+
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, backgroundColor: theme.background }}>
+        <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, direction: isRTL ? 'rtl' : 'ltr', backgroundColor: theme.background }}>
@@ -69,6 +81,9 @@ function RootNavigator() {
           }}
         />
       </Stack>
+      {redirectingToOnboarding ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }]} />
+      ) : null}
     </View>
   );
 }

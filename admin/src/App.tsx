@@ -129,6 +129,9 @@ export function App() {
   const drawerRequestIdRef = useRef(0);
   const queueRequestIdRef = useRef(0);
   const mapRequestIdRef = useRef(0);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const showToast = useCallback((message: string, kind: 'ok' | 'error' = 'ok') => {
     setToast({ message, kind });
@@ -154,6 +157,11 @@ export function App() {
     setDrawerDetail(null);
     setDrawerLoading(false);
     setConfirmTrash(false);
+    const prev = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (prev && prev.isConnected) {
+      window.requestAnimationFrame(() => prev.focus());
+    }
   }, []);
 
   const expireSession = useCallback((message: string) => {
@@ -230,15 +238,39 @@ export function App() {
     setConfirmDismissRowId(null);
   }, [filters]);
 
-  // Escape closes drawer
+  // Drawer Escape, focus trap & body scroll lock
   useEffect(() => {
+    if (drawerReportId === null) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    drawerCloseRef.current?.focus();
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && drawerReportId !== null && !drawerBusy) {
+      if (e.key === 'Escape' && !drawerBusy) {
         closeDrawer();
+        return;
+      }
+      if (e.key === 'Tab' && drawerRef.current) {
+        const focusables = drawerRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [closeDrawer, drawerBusy, drawerReportId]);
 
   const loadStats = useCallback(async () => {
@@ -324,6 +356,9 @@ export function App() {
 
   const openDrawer = useCallback(
     async (id: number) => {
+      if (drawerReportIdRef.current === null && document.activeElement instanceof HTMLElement) {
+        previousFocusRef.current = document.activeElement;
+      }
       const reqId = ++drawerRequestIdRef.current;
       drawerReportIdRef.current = id;
       setDrawerReportId(id);
@@ -564,6 +599,8 @@ export function App() {
             <button
               type="button"
               className="btn btn-secondary"
+              aria-pressed={showPassword}
+              aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
               onClick={() => setShowPassword((s) => !s)}
             >
               {showPassword ? 'Masquer' : 'Voir'}
@@ -587,10 +624,10 @@ export function App() {
   const maxTrend = Math.max(1, ...(stats?.trend_14d.map((d) => d.count) ?? [1]));
   const statusTotal = Math.max(1, stats?.by_status.reduce((acc, s) => acc + s.total, 0) ?? 1);
   const statusColor: Record<string, string> = {
-    active: '#0f766e',
-    expired: '#d97706',
-    resolved: '#64748b',
-    dismissed: '#c2410c',
+    active: 'var(--primary)',
+    expired: 'var(--warning)',
+    resolved: 'var(--text-subtle)',
+    dismissed: 'var(--danger)',
   };
 
   return (
@@ -607,6 +644,7 @@ export function App() {
         <nav className="nav" aria-label="Navigation principale">
           <button
             className={`nav-item ${view === 'overview' ? 'active' : ''}`}
+            aria-current={view === 'overview' ? 'page' : undefined}
             onClick={() => setView('overview')}
           >
             <IconGrid />
@@ -614,6 +652,7 @@ export function App() {
           </button>
           <button
             className={`nav-item ${view === 'queue' ? 'active' : ''}`}
+            aria-current={view === 'queue' ? 'page' : undefined}
             onClick={() => setView('queue')}
           >
             <IconList />
@@ -626,6 +665,7 @@ export function App() {
           </button>
           <button
             className={`nav-item ${view === 'map' ? 'active' : ''}`}
+            aria-current={view === 'map' ? 'page' : undefined}
             onClick={() => setView('map')}
           >
             <IconMap />
@@ -871,31 +911,35 @@ export function App() {
 
         {view === 'queue' && (
           <section className="card">
-            <div className="tabs-row" role="tablist">
-              {(
-                [
-                  ['', 'Tous'],
-                  ['active', 'Actifs'],
-                  ['expired', 'Expirés'],
-                  ['resolved', 'Résolus'],
-                  ['dismissed', 'Rejetés'],
-                  ['trashed', 'Corbeille'],
-                ] as [ReportFilterStatus, string][]
-              ).map(([value, label]) => (
-                <button
-                  key={value || 'all'}
-                  role="tab"
-                  aria-selected={filters.status === value}
-                  className={`tab-btn ${filters.status === value ? 'active' : ''}`}
-                  onClick={() => {
-                    setSelectedIds([]);
-                    setFilters((prev) => ({ ...prev, status: value, page: 1 }));
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="tabs-bar">
+              <div className="tabs-row" role="tablist" aria-label="Filtrer par statut">
+                {(
+                  [
+                    ['', 'Tous'],
+                    ['active', 'Actifs'],
+                    ['expired', 'Expirés'],
+                    ['resolved', 'Résolus'],
+                    ['dismissed', 'Rejetés'],
+                    ['trashed', 'Corbeille'],
+                  ] as [ReportFilterStatus, string][]
+                ).map(([value, label]) => (
+                  <button
+                    key={value || 'all'}
+                    role="tab"
+                    aria-selected={filters.status === value}
+                    className={`tab-btn ${filters.status === value ? 'active' : ''}`}
+                    onClick={() => {
+                      setSelectedIds([]);
+                      setFilters((prev) => ({ ...prev, status: value, page: 1 }));
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <button
+                type="button"
+                aria-pressed={filters.disputed}
                 className={`tab-btn ${filters.disputed ? 'active' : ''}`}
                 onClick={() =>
                   setFilters((prev) => ({ ...prev, disputed: !prev.disputed, page: 1 }))
@@ -910,6 +954,7 @@ export function App() {
                 <IconSearch width={15} height={15} />
                 <input
                   className="input"
+                  aria-label="Rechercher un signalement"
                   placeholder="Rechercher par note, auteur, catégorie ou #ID..."
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
@@ -918,6 +963,7 @@ export function App() {
 
               <select
                 className="select"
+                aria-label="Filtrer par catégorie"
                 value={filters.category}
                 onChange={(e) =>
                   setFilters((prev) => ({ ...prev, category: e.target.value, page: 1 }))
@@ -931,6 +977,7 @@ export function App() {
 
               <select
                 className="select"
+                aria-label="Filtrer par gravité"
                 value={filters.severity}
                 onChange={(e) =>
                   setFilters((prev) => ({ ...prev, severity: e.target.value, page: 1 }))
@@ -944,6 +991,7 @@ export function App() {
 
               <select
                 className="select"
+                aria-label="Trier les signalements"
                 value={filters.sort}
                 onChange={(e) =>
                   setFilters((prev) => ({ ...prev, sort: e.target.value as ReportSort, page: 1 }))
@@ -1042,8 +1090,15 @@ export function App() {
                       return (
                         <tr
                           key={report.id}
+                          tabIndex={0}
                           className={`clickable-row ${checked ? 'selected-row' : ''}`}
                           onClick={() => void openDrawer(report.id)}
+                          onKeyDown={(e) => {
+                            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                              e.preventDefault();
+                              void openDrawer(report.id);
+                            }
+                          }}
                         >
                           <td onClick={(e) => e.stopPropagation()}>
                             <input
@@ -1172,6 +1227,7 @@ export function App() {
               <div className="actions">
                 <select
                   className="select"
+                  aria-label="Résultats par page"
                   style={{ width: 'auto', minHeight: 32, padding: '2px 8px', fontSize: 12 }}
                   value={filters.perPage}
                   onChange={(e) =>
@@ -1205,40 +1261,75 @@ export function App() {
 
         {view === 'map' && (
           <section className="card">
-            <div className="tabs-row" style={{ marginBottom: 14 }}>
-              {(
-                [
-                  ['active', 'Actifs'],
-                  ['', 'Tous non supprimés'],
-                  ['expired', 'Expirés'],
-                  ['resolved', 'Résolus'],
-                ] as [ReportFilterStatus, string][]
-              ).map(([value, label]) => (
-                <button
-                  key={value || 'all-map'}
-                  className={`tab-btn ${mapFilters.status === value ? 'active' : ''}`}
-                  onClick={() => setMapFilters((prev) => ({ ...prev, status: value }))}
-                >
-                  {label}
-                </button>
-              ))}
-              <select
-                className="select"
-                style={{ width: 'auto', minHeight: 32, fontSize: 12 }}
-                value={mapFilters.severity}
-                onChange={(e) => setMapFilters((prev) => ({ ...prev, severity: e.target.value }))}
-              >
-                <option value="">Toutes gravités</option>
-                {Object.entries(SEVERITY_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>{label}</option>
+            <div className="tabs-bar">
+              <div className="tabs-row" role="tablist" aria-label="Filtrer la carte par statut">
+                {(
+                  [
+                    ['active', 'Actifs'],
+                    ['', 'Tous non supprimés'],
+                    ['expired', 'Expirés'],
+                    ['resolved', 'Résolus'],
+                  ] as [ReportFilterStatus, string][]
+                ).map(([value, label]) => (
+                  <button
+                    key={value || 'all-map'}
+                    role="tab"
+                    aria-selected={mapFilters.status === value}
+                    className={`tab-btn ${mapFilters.status === value ? 'active' : ''}`}
+                    onClick={() => setMapFilters((prev) => ({ ...prev, status: value }))}
+                  >
+                    {label}
+                  </button>
                 ))}
-              </select>
-              <button
-                className={`tab-btn ${mapFilters.disputed ? 'active' : ''}`}
-                onClick={() => setMapFilters((prev) => ({ ...prev, disputed: !prev.disputed }))}
-              >
-                Contestés
-              </button>
+              </div>
+              <div className="actions">
+                <select
+                  className="select"
+                  aria-label="Filtrer la carte par catégorie"
+                  style={{ width: 'auto', minHeight: 32, fontSize: 12 }}
+                  value={mapFilters.category}
+                  onChange={(e) => setMapFilters((prev) => ({ ...prev, category: e.target.value }))}
+                >
+                  <option value="">Toutes catégories</option>
+                  {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>{label}</option>
+                  ))}
+                </select>
+                <select
+                  className="select"
+                  aria-label="Filtrer la carte par gravité"
+                  style={{ width: 'auto', minHeight: 32, fontSize: 12 }}
+                  value={mapFilters.severity}
+                  onChange={(e) => setMapFilters((prev) => ({ ...prev, severity: e.target.value }))}
+                >
+                  <option value="">Toutes gravités</option>
+                  {Object.entries(SEVERITY_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>{label}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  aria-pressed={mapFilters.disputed}
+                  className={`tab-btn ${mapFilters.disputed ? 'active' : ''}`}
+                  onClick={() => setMapFilters((prev) => ({ ...prev, disputed: !prev.disputed }))}
+                >
+                  Contestés
+                </button>
+                {(mapFilters.status !== 'active' ||
+                  mapFilters.category !== '' ||
+                  mapFilters.severity !== '' ||
+                  mapFilters.disputed) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    onClick={() =>
+                      setMapFilters({ status: 'active', category: '', severity: '', disputed: false })
+                    }
+                  >
+                    Réinitialiser
+                  </button>
+                )}
+              </div>
             </div>
 
             {mapData ? (
@@ -1296,21 +1387,22 @@ export function App() {
           }}
           role="dialog"
           aria-modal="true"
-          aria-label="Détail et modération du signalement"
+          aria-labelledby="drawer-title"
         >
-          <div className="drawer" onClick={(e) => e.stopPropagation()}>
+          <div className="drawer" ref={drawerRef} onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-subtle)' }}>
                   SIGNALEMENT #{drawerReportId}
                 </div>
-                <h3 style={{ margin: '4px 0 0', fontSize: 19 }}>
+                <h3 id="drawer-title" style={{ margin: '4px 0 0', fontSize: 19 }}>
                   {drawerDetail
                     ? CATEGORY_LABELS[drawerDetail.category] ?? drawerDetail.category
                     : 'Chargement...'}
                 </h3>
               </div>
               <button
+                ref={drawerCloseRef}
                 className="btn btn-sm btn-secondary"
                 disabled={drawerBusy}
                 onClick={closeDrawer}
@@ -1556,7 +1648,7 @@ export function App() {
       )}
 
       {toast && (
-        <div className={`toast ${toast.kind === 'error' ? 'error' : ''}`} role="status">
+        <div className={`toast ${toast.kind === 'error' ? 'error' : ''}`} role="status" aria-live="polite">
           {toast.kind === 'ok' && <IconCheck width={16} height={16} />}
           {toast.message}
         </div>

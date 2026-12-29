@@ -78,6 +78,7 @@ export function ErrorBanner({
         },
       ]}
       accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
     >
       <View style={[styles.bannerAccent, { backgroundColor: theme.danger }]} />
       <View style={styles.bannerBody}>
@@ -94,6 +95,7 @@ export function ErrorBanner({
           {onRetry ? (
             <Pressable
               onPress={onRetry}
+              hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel={t.common.retry}
               style={[
@@ -203,7 +205,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   retryPill: {
-    minHeight: TOUCH_TARGET - 8,
+    minHeight: TOUCH_TARGET - 4,
     paddingHorizontal: 12,
     borderRadius: radius.pill,
     borderWidth: 1,

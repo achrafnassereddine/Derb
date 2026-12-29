@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -57,6 +58,7 @@ export default function ReportScreen() {
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [canAskAgain, setCanAskAgain] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [scrollEnabled, setScrollEnabled] = useState(true);
   const [error, setError] = useState<{ message: string; isOffline: boolean } | null>(null);
 
   const animateMapTo = useCallback((lat: number, lng: number) => {
@@ -115,6 +117,24 @@ export default function ReportScreen() {
     void fetchLocation(false);
   }, [fetchLocation]);
 
+  useEffect(() => {
+    if (!permissionDenied) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void (async () => {
+        try {
+          const perm = await Location.getForegroundPermissionsAsync();
+          if (perm.status === 'granted') {
+            await fetchLocation(false);
+          }
+        } catch {
+          // Ignore permission check errors on resume.
+        }
+      })();
+    });
+    return () => sub.remove();
+  }, [fetchLocation, permissionDenied]);
+
   const handleManualPick = useCallback((next: { latitude: number; longitude: number }) => {
     setCoords({
       latitude: next.latitude,
@@ -122,6 +142,7 @@ export default function ReportScreen() {
     });
     setIsManualPin(true);
     setHasConfirmedLocation(true);
+    setError(null);
   }, []);
 
   const handleSubmit = async () => {
@@ -166,9 +187,13 @@ export default function ReportScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.root, { backgroundColor: theme.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        scrollEnabled={scrollEnabled}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text style={[styles.intro, { color: theme.textMuted }]} allowFontScaling>
           {t.report.intro}
         </Text>
@@ -392,7 +417,12 @@ export default function ReportScreen() {
             </View>
           ) : null}
 
-          <View style={[styles.pickerMapWrap, { borderColor: theme.border }]}>
+          <View
+            style={[styles.pickerMapWrap, { borderColor: theme.border }]}
+            onTouchStart={() => setScrollEnabled(false)}
+            onTouchEnd={() => setScrollEnabled(true)}
+            onTouchCancel={() => setScrollEnabled(true)}
+          >
             <MapView
               ref={mapRef}
               style={styles.pickerMap}
@@ -401,12 +431,17 @@ export default function ReportScreen() {
               showsMyLocationButton={false}
               userInterfaceStyle={theme.isDark ? 'dark' : 'light'}
               onPress={(e) => handleManualPick(e.nativeEvent.coordinate)}
+              onRegionChangeComplete={() => setScrollEnabled(true)}
               accessibilityLabel={t.report.mapPickerA11y}
             >
               <Marker
                 coordinate={coords}
                 draggable
-                onDragEnd={(e) => handleManualPick(e.nativeEvent.coordinate)}
+                onDragStart={() => setScrollEnabled(false)}
+                onDragEnd={(e) => {
+                  setScrollEnabled(true);
+                  handleManualPick(e.nativeEvent.coordinate);
+                }}
                 pinColor={pinColor}
               />
             </MapView>

@@ -18,9 +18,9 @@ const HEIGHT = 520;
 const PAD = 54;
 
 function severityColor(sev: string): string {
-  if (sev === 'high') return '#c2410c';
-  if (sev === 'medium') return '#b45309';
-  return '#0f766e';
+  if (sev === 'high') return 'var(--danger)';
+  if (sev === 'medium') return 'var(--warning)';
+  return 'var(--primary)';
 }
 
 export function CasablancaMap({ data, selectedId, onSelect }: Props) {
@@ -144,19 +144,31 @@ export function CasablancaMap({ data, selectedId, onSelect }: Props) {
         {/* Report pins */}
         {data.reports.map((report) => {
           const p = proj.toXY(report.latitude, report.longitude);
-          const color = report.status === 'resolved' ? '#64748b' : severityColor(report.severity);
+          const color = report.status === 'resolved' ? 'var(--text-subtle)' : severityColor(report.severity);
           const isSelected = report.id === selectedId;
           const isDisputed = report.disputes_count > 0;
           const baseRadius = report.severity === 'high' ? 8.5 : report.severity === 'medium' ? 7.5 : 6.5;
+          const pinLabel = `Signalement #${report.id}, ${CATEGORY_LABELS[report.category] ?? report.category}, gravité ${SEVERITY_LABELS[report.severity] ?? report.severity}`;
 
           return (
             <g
               key={`rep-${report.id}`}
               className="spatial-pin"
+              role="button"
+              tabIndex={0}
+              aria-label={pinLabel}
               style={{ opacity: report.is_expired || report.status !== 'active' ? 0.65 : 1 }}
               onClick={() => onSelect(report.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelect(report.id);
+                }
+              }}
               onMouseEnter={() => setHovered({ report, x: p.x, y: p.y })}
               onMouseLeave={() => setHovered(null)}
+              onFocus={() => setHovered({ report, x: p.x, y: p.y })}
+              onBlur={() => setHovered(null)}
             >
               {(isSelected || isDisputed) && (
                 <circle
@@ -183,32 +195,41 @@ export function CasablancaMap({ data, selectedId, onSelect }: Props) {
         })}
       </svg>
 
-      {hovered && (
-        <div
-          className="spatial-tooltip"
-          style={{
-            left: `${Math.min(82, Math.max(4, (hovered.x / WIDTH) * 100))}%`,
-            top: `${Math.max(4, (hovered.y / HEIGHT) * 100 - 16)}%`,
-          }}
-        >
-          <strong>
-            #{hovered.report.id} · {CATEGORY_LABELS[hovered.report.category] ?? hovered.report.category}
-          </strong>
-          <div className="spatial-tooltip-meta">
-            {SEVERITY_LABELS[hovered.report.severity] ?? hovered.report.severity} ·{' '}
-            {hovered.report.is_expired ? 'Expiré' : STATUS_LABELS[hovered.report.status]}
+      {hovered && (() => {
+        const xPct = (hovered.x / WIDTH) * 100;
+        const yPct = (hovered.y / HEIGHT) * 100;
+        const alignRight = xPct > 62;
+        const showBelow = yPct < 24;
+        return (
+          <div
+            className="spatial-tooltip"
+            style={{
+              left: `${Math.min(96, Math.max(4, xPct))}%`,
+              top: `${Math.min(94, Math.max(6, yPct))}%`,
+              transform: `translate(${alignRight ? 'calc(-100% - 12px)' : '12px'}, ${showBelow ? '12px' : 'calc(-100% - 12px)'})`,
+            }}
+          >
+            <strong>
+              #{hovered.report.id} · {CATEGORY_LABELS[hovered.report.category] ?? hovered.report.category}
+            </strong>
+            <div className="spatial-tooltip-meta">
+              {SEVERITY_LABELS[hovered.report.severity] ?? hovered.report.severity} ·{' '}
+              {hovered.report.is_expired ? 'Expiré' : STATUS_LABELS[hovered.report.status]}
+            </div>
+            <div className="spatial-tooltip-meta">
+              +{hovered.report.confirms_count} / -{hovered.report.disputes_count} · {hovered.report.user_name}
+            </div>
           </div>
-          <div className="spatial-tooltip-meta">
-            +{hovered.report.confirms_count} / -{hovered.report.disputes_count} · {hovered.report.user_name}
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       <div className="spatial-legend">
-        <span className="legend-item"><i style={{ background: '#c2410c' }} />Élevée</span>
-        <span className="legend-item"><i style={{ background: '#b45309' }} />Modérée</span>
-        <span className="legend-item"><i style={{ background: '#0f766e' }} />Faible</span>
-        <span className="legend-item"><i style={{ background: '#64748b' }} />Résolu / inactif</span>
+        <span className="legend-item"><i style={{ background: 'var(--danger)' }} />Élevée</span>
+        <span className="legend-item"><i style={{ background: 'var(--warning)' }} />Modérée</span>
+        <span className="legend-item"><i style={{ background: 'var(--primary)' }} />Faible</span>
+        <span className="legend-item"><i style={{ background: 'var(--text-subtle)' }} />Résolu / inactif</span>
+        <span className="legend-item"><span className="legend-line" />Éclairé</span>
+        <span className="legend-item"><span className="legend-line legend-line-dashed" />Peu éclairé</span>
         <span className="legend-note">Données de démonstration · Corridors Casablanca</span>
       </div>
     </div>

@@ -23,7 +23,7 @@ export default function OnboardingScreen() {
       step: '01',
       title: t.onboarding.slide1Title,
       body: t.onboarding.slide1Body,
-      showLanguagePicker: false,
+      showLanguagePicker: true,
     },
     {
       step: '02',
@@ -35,7 +35,7 @@ export default function OnboardingScreen() {
       step: '03',
       title: t.onboarding.slide3Title,
       body: t.onboarding.slide3Body,
-      showLanguagePicker: true,
+      showLanguagePicker: false,
     },
     {
       step: '04',
@@ -120,7 +120,9 @@ export default function OnboardingScreen() {
               <Pressable
                 key={index}
                 onPress={() => setSlide(index)}
+                hitSlop={14}
                 accessibilityRole="button"
+                accessibilityLabel={`${index + 1} / ${slides.length}`}
                 accessibilityState={{ selected: active }}
                 style={[
                   styles.dot,
