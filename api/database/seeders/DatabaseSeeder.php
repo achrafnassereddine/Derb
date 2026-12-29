@@ -8,29 +8,62 @@ use App\Models\Report;
 use App\Models\User;
 use App\Models\Vote;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
+use RuntimeException;
 
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $demoUser = User::firstOrCreate(
-            ['email' => 'demo@derb.local'],
-            ['name' => 'Compte Démo DERB', 'password' => env('DEMO_PASSWORD') ?: \Illuminate\Support\Str::random(16)]
-        );
+        $this->seedAdminUser();
 
-        $reviewer = User::firstOrCreate(
-            ['email' => 'reviewer@derb.local'],
-            ['name' => 'Observateur Casablanca', 'password' => env('REVIEW_PASSWORD') ?: \Illuminate\Support\Str::random(16)]
-        );
+        if (! app()->isProduction()) {
+            $this->seedDemoReportsAndVotes();
+        }
 
-        $admin = User::firstOrCreate(
-            ['email' => 'admin@derb.local'],
-            ['name' => 'Modérateur DERB', 'password' => env('ADMIN_PASSWORD') ?: \Illuminate\Support\Str::random(16)]
-        );
+        if (! app()->isProduction() || config('derb.seed_demo_graph')) {
+            $this->seedDemoGraph();
+        }
+    }
+
+    private function seedAdminUser(): void
+    {
+        $adminEmail = strtolower(trim((string) config('derb.admin_email', 'admin@derb.local')));
+        $adminPassword = config('derb.admin_password');
+
+        $admin = User::where('email', $adminEmail)->first();
+
+        if (! $admin) {
+            if (app()->isProduction() && (empty($adminPassword) || strlen((string) $adminPassword) < 12)) {
+                throw new RuntimeException(
+                    'ADMIN_PASSWORD (at least 12 characters) must be set before seeding a new admin account in production.'
+                );
+            }
+
+            $admin = User::create([
+                'email' => $adminEmail,
+                'name' => (string) config('derb.admin_name', 'Modérateur DERB'),
+                'password' => $adminPassword ?: Str::random(16),
+            ]);
+        }
+
         if (! $admin->is_admin) {
             $admin->is_admin = true;
             $admin->save();
         }
+    }
+
+    private function seedDemoReportsAndVotes(): void
+    {
+        $demoUser = User::firstOrCreate(
+            ['email' => 'demo@derb.local'],
+            ['name' => 'Compte Démo DERB', 'password' => config('derb.demo_password') ?: Str::random(16)]
+        );
+
+        $reviewer = User::firstOrCreate(
+            ['email' => 'reviewer@derb.local'],
+            ['name' => 'Observateur Casablanca', 'password' => config('derb.review_password') ?: Str::random(16)]
+        );
 
         $seedReports = [
             [
@@ -117,7 +150,10 @@ class DatabaseSeeder extends Seeder
                 );
             }
         }
+    }
 
+    private function seedDemoGraph(): void
+    {
         // Seed Casablanca pedestrian demo graph (Données de démonstration)
         $nodesData = [
             ['code' => 'nations_unies', 'name' => 'Place des Nations Unies', 'district' => 'Centre-Ville', 'latitude' => 33.5950, 'longitude' => -7.6187],
