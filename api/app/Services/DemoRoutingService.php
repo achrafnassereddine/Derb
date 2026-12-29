@@ -46,9 +46,23 @@ class DemoRoutingService
             ])
             ->get();
 
-        // Assign each active hazard to its closest edge(s) within the corridor so a
-        // mid-block hazard does not spill onto a nearby detour edge, while hazards
-        // right at a junction (within NEAREST_EDGE_TIE_M) still affect meeting edges.
+        // Precompute full polyline points (from -> waypoints -> to) for each edge.
+        $edgePolylines = [];
+        foreach ($edges as $edge) {
+            $from = $nodes->get($edge->from_node_id);
+            $to = $nodes->get($edge->to_node_id);
+            $waypoints = $this->normalizeWaypoints($edge->waypoints);
+
+            $edgePolylines[$edge->id] = array_merge(
+                [[$from->latitude, $from->longitude]],
+                $waypoints,
+                [[$to->latitude, $to->longitude]]
+            );
+        }
+
+        // Assign each active hazard to its closest edge polyline(s) within the corridor so a
+        // mid-block hazard does not spill onto a nearby detour edge, while hazards right at a
+        // junction (within NEAREST_EDGE_TIE_M) still affect meeting edges.
         $reportsByEdgeId = [];
         foreach ($edges as $edge) {
             $reportsByEdgeId[$edge->id] = [];
@@ -60,16 +74,10 @@ class DemoRoutingService
                 $minDist = INF;
 
                 foreach ($edges as $edge) {
-                    $from = $nodes->get($edge->from_node_id);
-                    $to = $nodes->get($edge->to_node_id);
-
-                    $dist = $this->pointToSegmentMeters(
+                    $dist = $this->pointToPolylineMeters(
                         $report->latitude,
                         $report->longitude,
-                        $from->latitude,
-                        $from->longitude,
-                        $to->latitude,
-                        $to->longitude
+                        $edgePolylines[$edge->id]
                     );
                     $distances[$edge->id] = $dist;
                     if ($dist < $minDist) {
@@ -90,7 +98,7 @@ class DemoRoutingService
             }
         }
 
-        // Build undirected adjacency list with vote-weighted hazard penalties.
+        // Build undirected adjacency list with vote-weighted hazard penalties and oriented waypoints.
         $adjacency = [];
         foreach ($nodes as $id => $node) {
             $adjacency[$id] = [];
@@ -113,18 +121,21 @@ class DemoRoutingService
             }
 
             $reportIds = $nearReports->pluck('id')->all();
+            $waypoints = $this->normalizeWaypoints($edge->waypoints);
 
             $adjacency[$edge->from_node_id][] = [
                 'to' => $edge->to_node_id,
                 'distance_m' => $edge->distance_m,
                 'comfort_cost' => $edge->distance_m + $penalty,
                 'report_ids' => $reportIds,
+                'waypoints' => $waypoints,
             ];
             $adjacency[$edge->to_node_id][] = [
                 'to' => $edge->from_node_id,
                 'distance_m' => $edge->distance_m,
                 'comfort_cost' => $edge->distance_m + $penalty,
                 'report_ids' => $reportIds,
+                'waypoints' => array_reverse($waypoints),
             ];
         }
 
@@ -197,6 +208,7 @@ class DemoRoutingService
         }
 
         $nodeIds = [];
+        $edgesUsed = [];
         $distanceM = 0;
         $reportIds = [];
         $cursor = $goal;
@@ -204,6 +216,7 @@ class DemoRoutingService
         while ($cursor !== $start) {
             $nodeIds[] = $cursor;
             $edge = $prevEdge[$cursor];
+            $edgesUsed[] = $edge;
             $distanceM += $edge['distance_m'];
             foreach ($edge['report_ids'] as $rid) {
                 $reportIds[$rid] = true;
@@ -212,9 +225,11 @@ class DemoRoutingService
         }
         $nodeIds[] = $start;
         $nodeIds = array_reverse($nodeIds);
+        $edgesUsed = array_reverse($edgesUsed);
 
         return [
             'node_ids' => $nodeIds,
+            'edges_used' => $edgesUsed,
             'distance_m' => $distanceM,
             'report_ids' => array_keys($reportIds),
         ];
@@ -238,8 +253,39 @@ class DemoRoutingService
             ];
         })->values()->all();
 
+        $path = [];
+        $firstNode = $nodes->get($result['node_ids'][0]);
+        $path[] = [
+            'latitude' => $firstNode->latitude,
+            'longitude' => $firstNode->longitude,
+        ];
+
+        foreach ($result['edges_used'] as $edge) {
+            foreach ($edge['waypoints'] as [$lat, $lng]) {
+                $path[] = [
+                    'latitude' => $lat,
+                    'longitude' => $lng,
+                ];
+            }
+            $nextNode = $nodes->get($edge['to']);
+            $path[] = [
+                'latitude' => $nextNode->latitude,
+                'longitude' => $nextNode->longitude,
+            ];
+        }
+
         $routeReports = $activeReports->whereIn('id', $result['report_ids'])->values();
         $scoreData = $this->walkabilityService->scoreReports($routeReports);
+
+        $hazards = $routeReports->map(fn (Report $report) => [
+            'id' => $report->id,
+            'category' => $report->category,
+            'severity' => $report->severity,
+            'latitude' => $report->latitude,
+            'longitude' => $report->longitude,
+            'confirms_count' => (int) ($report->confirms_count ?? 0),
+            'disputes_count' => (int) ($report->disputes_count ?? 0),
+        ])->values()->all();
 
         return [
             'type' => $key,
@@ -252,7 +298,61 @@ class DemoRoutingService
             'score' => $scoreData['score'],
             'confidence' => $scoreData['confidence'],
             'coordinates' => $coordinates,
+            'path' => $path,
+            'hazards' => $hazards,
         ];
+    }
+
+    /**
+     * @return array<int, array{0: float, 1: float}>
+     */
+    private function normalizeWaypoints(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($raw as $pt) {
+            if (is_array($pt) && isset($pt[0], $pt[1]) && is_numeric($pt[0]) && is_numeric($pt[1])) {
+                $out[] = [(float) $pt[0], (float) $pt[1]];
+            } elseif (is_array($pt) && isset($pt['latitude'], $pt['longitude']) && is_numeric($pt['latitude']) && is_numeric($pt['longitude'])) {
+                $out[] = [(float) $pt['latitude'], (float) $pt['longitude']];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<int, array{0: float, 1: float}>  $points
+     */
+    private function pointToPolylineMeters(float $pLat, float $pLng, array $points): float
+    {
+        $count = count($points);
+        if ($count === 0) {
+            return INF;
+        }
+        if ($count === 1) {
+            return $this->pointToSegmentMeters($pLat, $pLng, $points[0][0], $points[0][1], $points[0][0], $points[0][1]);
+        }
+
+        $min = INF;
+        for ($i = 0; $i < $count - 1; $i++) {
+            $d = $this->pointToSegmentMeters(
+                $pLat,
+                $pLng,
+                $points[$i][0],
+                $points[$i][1],
+                $points[$i + 1][0],
+                $points[$i + 1][1]
+            );
+            if ($d < $min) {
+                $min = $d;
+            }
+        }
+
+        return $min;
     }
 
     private function pointToSegmentMeters(

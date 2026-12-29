@@ -122,8 +122,8 @@ export const shadows: Record<'card' | 'floating', ViewStyle> = {
 export const TOUCH_TARGET = 44;
 
 export const CASABLANCA_REGION = {
-  latitude: 33.5731,
-  longitude: -7.5898,
-  latitudeDelta: 0.042,
-  longitudeDelta: 0.042,
+  latitude: 33.5872,
+  longitude: -7.6145,
+  latitudeDelta: 0.036,
+  longitudeDelta: 0.044,
 };

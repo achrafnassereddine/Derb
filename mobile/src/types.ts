@@ -80,6 +80,21 @@ export interface DemoNode {
   longitude: number;
 }
 
+export interface RoutePoint {
+  latitude: number;
+  longitude: number;
+}
+
+export interface RouteHazard {
+  id: number;
+  category: HazardCategory;
+  severity: Severity;
+  latitude: number;
+  longitude: number;
+  confirms_count: number;
+  disputes_count: number;
+}
+
 export interface ComputedRoute {
   type: 'fastest' | 'comfortable';
   label: string;
@@ -89,6 +104,8 @@ export interface ComputedRoute {
   score: number;
   confidence: number;
   coordinates: { id: number; name: string; latitude: number; longitude: number }[];
+  path?: RoutePoint[];
+  hazards?: RouteHazard[];
 }
 
 export interface RouteComparison {

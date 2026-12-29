@@ -8,6 +8,7 @@ use App\Models\Report;
 use App\Models\User;
 use App\Models\Vote;
 use App\Services\DemoRoutingService;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -164,5 +165,66 @@ class RoutingAndScoreTest extends TestCase
         $this->assertNotNull($serviceResult);
         $this->assertSame(0, $serviceResult['fastest']['distance_m']);
         $this->assertSame(0, $serviceResult['fastest']['estimated_minutes']);
+    }
+
+    public function test_waypoints_reverse_on_backward_edge_and_match_curved_hazard(): void
+    {
+        $a = DemoNode::create(['code' => 'w1', 'name' => 'W1', 'district' => 'Test', 'latitude' => 33.5800, 'longitude' => -7.6200]);
+        $b = DemoNode::create(['code' => 'w2', 'name' => 'W2', 'district' => 'Test', 'latitude' => 33.5800, 'longitude' => -7.6140]);
+
+        DemoEdge::create([
+            'from_node_id' => $a->id,
+            'to_node_id' => $b->id,
+            'distance_m' => 700,
+            'is_lit' => true,
+            'waypoints' => [[33.5825, -7.6185], [33.5825, -7.6155]],
+        ]);
+
+        // Hazard sits ~278m north of straight chord A->B, directly on the curved waypoint.
+        $user = User::factory()->create();
+        $report = Report::create([
+            'user_id' => $user->id,
+            'category' => 'construction',
+            'severity' => 'high',
+            'latitude' => 33.5825,
+            'longitude' => -7.6170,
+            'status' => 'active',
+            'expires_at' => now()->addDays(14),
+        ]);
+
+        $forward = $this->getJson("/api/routes?from={$a->id}&to={$b->id}")->assertStatus(200);
+        $this->assertCount(4, $forward->json('fastest.path'));
+        $this->assertEqualsWithDelta(-7.6185, $forward->json('fastest.path.1.longitude'), 0.00001);
+        $this->assertEqualsWithDelta(-7.6155, $forward->json('fastest.path.2.longitude'), 0.00001);
+        $this->assertSame([$report->id], array_column($forward->json('fastest.hazards'), 'id'));
+
+        $reverse = $this->getJson("/api/routes?from={$b->id}&to={$a->id}")->assertStatus(200);
+        $this->assertCount(4, $reverse->json('fastest.path'));
+        $this->assertEqualsWithDelta(-7.6155, $reverse->json('fastest.path.1.longitude'), 0.00001);
+        $this->assertEqualsWithDelta(-7.6185, $reverse->json('fastest.path.2.longitude'), 0.00001);
+    }
+
+    public function test_seeded_demo_corridor_returns_diverging_routes_with_waypoints(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $from = DemoNode::where('code', 'mohammed_v')->firstOrFail();
+        $to = DemoNode::where('code', 'marche_central')->firstOrFail();
+
+        $res = $this->getJson("/api/routes?from={$from->id}&to={$to->id}")->assertStatus(200);
+
+        $this->assertGreaterThan(
+            count($res->json('fastest.coordinates')),
+            count($res->json('fastest.path'))
+        );
+        $this->assertGreaterThan(
+            $res->json('fastest.distance_m'),
+            $res->json('comfortable.distance_m')
+        );
+        $this->assertGreaterThan(
+            $res->json('comfortable.hazards_count'),
+            $res->json('fastest.hazards_count')
+        );
+        $this->assertNotEmpty($res->json('fastest.hazards'));
     }
 }

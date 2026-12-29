@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import MapView, { Marker } from 'react-native-maps';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { api, ApiError } from '../../src/api';
 import { useAuth } from '../../src/auth';
@@ -121,12 +122,30 @@ export default function ReportDetailScreen() {
 
   const isOwnReport = Boolean(user && report.user_id !== null && user.id === report.user_id);
   const isExpired = Boolean(report.expires_at && new Date(report.expires_at).getTime() <= Date.now());
-  const isInactive = (report.status !== undefined && report.status !== 'active') || isExpired;
+  const effectiveStatus = isExpired ? 'expired' : (report.status ?? 'active');
+  const isInactive = effectiveStatus !== 'active';
+
+  const statusMeta = (() => {
+    switch (effectiveStatus) {
+      case 'resolved':
+        return { label: t.detail.statusResolved, bg: theme.primarySoft, fg: theme.primary };
+      case 'rejected':
+        return { label: t.detail.statusRejected, bg: theme.dangerSurface, fg: theme.danger };
+      case 'hidden':
+        return { label: t.detail.statusHidden, bg: theme.surfaceMuted, fg: theme.textMuted };
+      case 'expired':
+        return { label: t.detail.statusExpired, bg: theme.surfaceMuted, fg: theme.textSubtle };
+      default:
+        return { label: t.detail.statusActive, bg: theme.primarySoft, fg: theme.primary };
+    }
+  })();
+
   const severityColor = getSeverityColor(report.severity);
   const confirms = report.confirms_count ?? 0;
   const disputes = report.disputes_count ?? 0;
   const totalVotes = confirms + disputes;
   const confirmRatio = totalVotes > 0 ? Math.round((confirms / totalVotes) * 100) : 0;
+  const dateLocale = getDateLocale(language);
 
   return (
     <ScrollView
@@ -151,6 +170,37 @@ export default function ReportDetailScreen() {
 
       <View
         style={[
+          styles.miniMapCard,
+          shadows.card,
+          { borderColor: theme.borderSubtle, backgroundColor: theme.surface },
+        ]}
+      >
+        <MapView
+          key={`detail-map-${report.id}`}
+          style={styles.miniMap}
+          region={{
+            latitude: report.latitude,
+            longitude: report.longitude,
+            latitudeDelta: 0.008,
+            longitudeDelta: 0.008,
+          }}
+          scrollEnabled={false}
+          zoomEnabled={false}
+          pitchEnabled={false}
+          rotateEnabled={false}
+          userInterfaceStyle={theme.isDark ? 'dark' : 'light'}
+          accessibilityLabel={t.detail.miniMapA11y}
+        >
+          <Marker coordinate={{ latitude: report.latitude, longitude: report.longitude }}>
+            <View style={[styles.markerOuter, { borderColor: severityColor }]}>
+              <View style={[styles.markerInner, { backgroundColor: severityColor }]} />
+            </View>
+          </Marker>
+        </MapView>
+      </View>
+
+      <View
+        style={[
           styles.card,
           shadows.card,
           { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
@@ -160,6 +210,11 @@ export default function ReportDetailScreen() {
           <View style={[styles.severityBadge, { backgroundColor: severityColor }]}>
             <Text style={styles.severityBadgeText} allowFontScaling>
               {t.severities[report.severity].toUpperCase()}
+            </Text>
+          </View>
+          <View style={[styles.statusBadge, { backgroundColor: statusMeta.bg }]}>
+            <Text style={[styles.statusBadgeText, { color: statusMeta.fg }]} allowFontScaling>
+              {statusMeta.label}
             </Text>
           </View>
         </View>
@@ -181,6 +236,14 @@ export default function ReportDetailScreen() {
         <View style={[styles.metaBlock, { borderTopColor: theme.borderSubtle }]}>
           <View style={styles.metaRow}>
             <Text style={[styles.metaLabel, { color: theme.textSubtle }]} allowFontScaling>
+              {t.detail.reportedBy}
+            </Text>
+            <Text style={[styles.metaValue, { color: theme.text }]} allowFontScaling>
+              {report.user?.name ?? t.detail.anonymous}
+            </Text>
+          </View>
+          <View style={styles.metaRow}>
+            <Text style={[styles.metaLabel, { color: theme.textSubtle }]} allowFontScaling>
               {t.detail.coordinates}
             </Text>
             <Text style={[styles.metaValue, { color: theme.text }]} allowFontScaling>
@@ -193,7 +256,23 @@ export default function ReportDetailScreen() {
                 {t.detail.publishedOn}
               </Text>
               <Text style={[styles.metaValue, { color: theme.text }]} allowFontScaling>
-                {new Date(report.created_at).toLocaleDateString(getDateLocale(language))}
+                {new Date(report.created_at).toLocaleDateString(dateLocale)}
+              </Text>
+            </View>
+          ) : null}
+          {report.expires_at ? (
+            <View style={styles.metaRow}>
+              <Text style={[styles.metaLabel, { color: theme.textSubtle }]} allowFontScaling>
+                {isExpired ? t.detail.expiredOn : t.detail.expiresOn}
+              </Text>
+              <Text
+                style={[
+                  styles.metaValue,
+                  { color: isExpired ? theme.danger : theme.text },
+                ]}
+                allowFontScaling
+              >
+                {new Date(report.expires_at).toLocaleDateString(dateLocale)}
               </Text>
             </View>
           ) : null}
@@ -293,6 +372,34 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
     gap: spacing.md,
   },
+  miniMapCard: {
+    height: 180,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  miniMap: {
+    flex: 1,
+  },
+  markerOuter: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  markerInner: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
   card: {
     borderWidth: 1,
     borderRadius: radius.xl,
@@ -309,6 +416,8 @@ const styles = StyleSheet.create({
   },
   badgeRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
     marginBottom: spacing.md,
   },
   severityBadge: {
@@ -321,6 +430,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.7,
+  },
+  statusBadge: {
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  statusBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   title: {
     fontSize: 24,
@@ -346,6 +464,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.md,
   },
   metaLabel: {
     fontSize: 13,

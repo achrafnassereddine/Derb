@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -10,74 +11,118 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { api, ApiError } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { useI18n } from '../../src/i18n';
-import { radius, shadows, spacing, TOUCH_TARGET, useAppTheme } from '../../src/theme';
 import {
+  CASABLANCA_REGION,
+  radius,
+  shadows,
+  spacing,
+  TOUCH_TARGET,
+  useAppTheme,
+} from '../../src/theme';
+import {
+  getSeverityColor,
   HAZARD_CATEGORIES,
   SEVERITY_OPTIONS,
   type HazardCategory,
   type Severity,
 } from '../../src/types';
 import { PrimaryButton } from '../../components/PrimaryButton';
-import { ErrorBanner, PermissionDeniedView } from '../../components/StateViews';
+import { ErrorBanner } from '../../components/StateViews';
+
+const DEFAULT_PIN = {
+  latitude: 33.5906,
+  longitude: -7.6193,
+};
 
 export default function ReportScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const { user } = useAuth();
   const { t, isRTL } = useI18n();
+  const mapRef = useRef<MapView | null>(null);
 
   const [category, setCategory] = useState<HazardCategory>('broken_sidewalk');
   const [severity, setSeverity] = useState<Severity>('medium');
   const [note, setNote] = useState('');
-  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number }>(DEFAULT_PIN);
+  const [isManualPin, setIsManualPin] = useState(true);
   const [locLoading, setLocLoading] = useState(true);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [canAskAgain, setCanAskAgain] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<{ message: string; isOffline: boolean } | null>(null);
 
-  const fetchLocation = useCallback(async () => {
-    setLocLoading(true);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setPermissionDenied(true);
-        setCoords(null);
-        return;
+  const animateMapTo = useCallback((lat: number, lng: number) => {
+    mapRef.current?.animateToRegion(
+      {
+        latitude: lat,
+        longitude: lng,
+        latitudeDelta: 0.012,
+        longitudeDelta: 0.012,
+      },
+      350
+    );
+  }, []);
+
+  const fetchLocation = useCallback(
+    async (openSettingsIfBlocked = false) => {
+      setLocLoading(true);
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        setCanAskAgain(perm.canAskAgain);
+
+        if (perm.status !== 'granted') {
+          setPermissionDenied(true);
+          if (openSettingsIfBlocked && !perm.canAskAgain) {
+            await Linking.openSettings();
+          }
+          return;
+        }
+
+        setPermissionDenied(false);
+        const pos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        const next = {
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        };
+        setCoords(next);
+        setIsManualPin(false);
+        animateMapTo(next.latitude, next.longitude);
+      } catch {
+        setError({
+          message: t.report.locationFetchError,
+          isOffline: false,
+        });
+      } finally {
+        setLocLoading(false);
       }
-      setPermissionDenied(false);
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      setCoords({
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-      });
-    } catch {
-      setError({
-        message: t.report.locationFetchError,
-        isOffline: false,
-      });
-    } finally {
-      setLocLoading(false);
-    }
-  }, [t.report.locationFetchError]);
+    },
+    [animateMapTo, t.report.locationFetchError]
+  );
 
   useEffect(() => {
-    void fetchLocation();
+    void fetchLocation(false);
   }, [fetchLocation]);
+
+  const handleManualPick = useCallback((next: { latitude: number; longitude: number }) => {
+    setCoords({
+      latitude: next.latitude,
+      longitude: next.longitude,
+    });
+    setIsManualPin(true);
+  }, []);
 
   const handleSubmit = async () => {
     if (!user) {
       router.push('/(tabs)/profile');
-      return;
-    }
-    if (!coords) {
-      Alert.alert(t.report.locationRequired, t.report.locationRequiredBody);
       return;
     }
 
@@ -93,6 +138,7 @@ export default function ReportScreen() {
       });
       setNote('');
       Alert.alert(t.report.successTitle, t.report.successBody, [
+        { text: t.report.viewRoutes, onPress: () => router.push('/(tabs)/routes') },
         { text: t.report.viewMap, onPress: () => router.push('/(tabs)') },
       ]);
     } catch (err) {
@@ -106,17 +152,7 @@ export default function ReportScreen() {
     }
   };
 
-  if (permissionDenied) {
-    return (
-      <View style={[styles.root, { backgroundColor: theme.background }]}>
-        <PermissionDeniedView
-          title={t.report.permissionTitle}
-          description={t.report.permissionBody}
-          onRetry={() => void fetchLocation()}
-        />
-      </View>
-    );
-  }
+  const pinColor = getSeverityColor(severity);
 
   return (
     <KeyboardAvoidingView
@@ -179,8 +215,8 @@ export default function ReportScreen() {
                   style={[
                     styles.chip,
                     {
-                      backgroundColor: active ? theme.navy : theme.surfaceMuted,
-                      borderColor: active ? theme.navy : 'transparent',
+                      backgroundColor: active ? (theme.isDark ? theme.primary : theme.navy) : theme.surfaceMuted,
+                      borderColor: active ? (theme.isDark ? theme.primary : theme.navy) : 'transparent',
                     },
                   ]}
                 >
@@ -283,30 +319,94 @@ export default function ReportScreen() {
             { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
           ]}
         >
-          <View style={styles.stepHeader}>
-            <Text style={[styles.stepNumber, { color: theme.accent }]}>04</Text>
-            <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
-              {t.report.step4}
-            </Text>
+          <View style={styles.stepHeaderRow}>
+            <View style={styles.stepHeader}>
+              <Text style={[styles.stepNumber, { color: theme.accent }]}>04</Text>
+              <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
+                {t.report.step4}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.modePill,
+                { backgroundColor: isManualPin ? theme.surfaceMuted : theme.primarySoft },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.modePillText,
+                  { color: isManualPin ? theme.textMuted : theme.primary },
+                ]}
+                allowFontScaling
+              >
+                {isManualPin ? t.report.manualPin : t.report.gpsActive}
+              </Text>
+            </View>
           </View>
+
+          {permissionDenied ? (
+            <View
+              style={[
+                styles.permissionNotice,
+                { backgroundColor: theme.dangerSurface, borderColor: theme.dangerBorder },
+              ]}
+            >
+              <Text style={[styles.permissionNoticeText, { color: theme.textMuted }]} allowFontScaling>
+                {t.report.permissionBody}
+              </Text>
+              <Pressable
+                onPress={() => void fetchLocation(true)}
+                accessibilityRole="button"
+                accessibilityLabel={canAskAgain ? t.report.allowLocation : t.report.openSettings}
+                style={styles.permissionAction}
+              >
+                <Text style={[styles.permissionActionText, { color: theme.danger }]} allowFontScaling>
+                  {canAskAgain ? t.report.allowLocation : t.report.openSettings}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          <View style={[styles.pickerMapWrap, { borderColor: theme.border }]}>
+            <MapView
+              ref={mapRef}
+              style={styles.pickerMap}
+              initialRegion={CASABLANCA_REGION}
+              showsUserLocation={!permissionDenied}
+              showsMyLocationButton={false}
+              userInterfaceStyle={theme.isDark ? 'dark' : 'light'}
+              onPress={(e) => handleManualPick(e.nativeEvent.coordinate)}
+              accessibilityLabel={t.report.mapPickerA11y}
+            >
+              <Marker
+                coordinate={coords}
+                draggable
+                onDragEnd={(e) => handleManualPick(e.nativeEvent.coordinate)}
+                pinColor={pinColor}
+              />
+            </MapView>
+          </View>
+
+          <Text style={[styles.mapHint, { color: theme.textSubtle }]} allowFontScaling>
+            {t.report.mapPickerHint}
+          </Text>
+
           <View style={styles.locationRow}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.locationValue, { color: theme.text }]} allowFontScaling>
                 {locLoading
                   ? t.report.locating
-                  : coords
-                    ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
-                    : t.report.locationUnavailable}
+                  : `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`}
               </Text>
               <Text style={[styles.locationHint, { color: theme.textSubtle }]} allowFontScaling>
                 {t.report.noHistory}
               </Text>
             </View>
             <PrimaryButton
-              label={t.common.refresh}
+              label={permissionDenied && !canAskAgain ? t.report.openSettings : t.report.useMyLocation}
               variant="secondary"
               loading={locLoading}
-              onPress={() => void fetchLocation()}
+              onPress={() => void fetchLocation(true)}
             />
           </View>
         </View>
@@ -315,7 +415,6 @@ export default function ReportScreen() {
           label={user ? t.report.submit : t.report.loginToSubmit}
           onPress={() => void handleSubmit()}
           loading={submitting}
-          disabled={Boolean(user) && !coords}
           style={{ marginTop: spacing.sm }}
         />
 
@@ -355,6 +454,14 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginTop: spacing.xs,
   },
+  stepHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+    flexWrap: 'wrap',
+  },
   stepHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -370,6 +477,16 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     letterSpacing: -0.2,
+  },
+  modePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    marginBottom: spacing.md,
+  },
+  modePillText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   chipGrid: {
     flexDirection: 'row',
@@ -418,18 +535,51 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     fontWeight: '600',
   },
+  permissionNotice: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    gap: spacing.xs,
+  },
+  permissionNoticeText: {
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  permissionAction: {
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+  },
+  permissionActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  pickerMapWrap: {
+    height: 230,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  pickerMap: {
+    flex: 1,
+  },
+  mapHint: {
+    fontSize: 12,
+    marginTop: spacing.sm,
+    marginBottom: spacing.md,
+  },
   locationRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
   },
   locationValue: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   locationHint: {
-    fontSize: 12,
+    fontSize: 11,
     marginTop: 2,
   },
   disclaimer: {

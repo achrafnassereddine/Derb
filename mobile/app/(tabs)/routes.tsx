@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { api, ApiError } from '../../src/api';
 import { useI18n } from '../../src/i18n';
 import {
@@ -17,14 +18,24 @@ import {
   TOUCH_TARGET,
   useAppTheme,
 } from '../../src/theme';
-import type { ComputedRoute, DemoNode, RouteComparison } from '../../src/types';
+import {
+  getSeverityColor,
+  type ComputedRoute,
+  type DemoNode,
+  type RouteComparison,
+  type RouteHazard,
+} from '../../src/types';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { ErrorBanner, LoadingView } from '../../components/StateViews';
 
 export default function RoutesScreen() {
   const theme = useAppTheme();
+  const router = useRouter();
   const { t } = useI18n();
   const mapRef = useRef<MapView | null>(null);
+  const hasInitializedRef = useRef(false);
+  const fromIdRef = useRef<number | null>(null);
+  const toIdRef = useRef<number | null>(null);
 
   const [nodes, setNodes] = useState<DemoNode[]>([]);
   const [fromId, setFromId] = useState<number | null>(null);
@@ -39,6 +50,66 @@ export default function RoutesScreen() {
     source: 'graph' | 'compute';
   } | null>(null);
 
+  fromIdRef.current = fromId;
+  toIdRef.current = toId;
+
+  const fitMapToComparison = useCallback((res: RouteComparison) => {
+    const fastPath = res.fastest.path && res.fastest.path.length >= 2
+      ? res.fastest.path
+      : res.fastest.coordinates;
+    const comfortPath = res.comfortable.path && res.comfortable.path.length >= 2
+      ? res.comfortable.path
+      : res.comfortable.coordinates;
+
+    const allCoords = [...comfortPath, ...fastPath].map((c) => ({
+      latitude: c.latitude,
+      longitude: c.longitude,
+    }));
+
+    if (allCoords.length >= 2) {
+      setTimeout(() => {
+        mapRef.current?.fitToCoordinates(allCoords, {
+          edgePadding: { top: 44, right: 44, bottom: 44, left: 44 },
+          animated: true,
+        });
+      }, 60);
+    }
+  }, []);
+
+  const computeForPair = useCallback(
+    async (f: number, dest: number, silent = false) => {
+      if (f === dest) {
+        if (!silent) {
+          setError({
+            message: t.routes.sameNodeError,
+            isOffline: false,
+            source: 'compute',
+          });
+        }
+        return;
+      }
+
+      if (!silent) setComputing(true);
+      setError(null);
+      try {
+        const res = await api.getRoutes(f, dest);
+        setComparison(res);
+        if (!silent) {
+          fitMapToComparison(res);
+        }
+      } catch (err) {
+        setError({
+          message: err instanceof ApiError ? err.message : t.routes.computeError,
+          isOffline: err instanceof ApiError ? err.isOffline : false,
+          source: 'compute',
+        });
+      } finally {
+        if (!silent) setComputing(false);
+      }
+    },
+    [fitMapToComparison, t.routes.computeError, t.routes.sameNodeError]
+  );
+
   const loadGraph = useCallback(async () => {
     setLoadingNodes(true);
     setError(null);
@@ -46,10 +117,16 @@ export default function RoutesScreen() {
       const data = await api.getDemoGraph();
       setNodes(data.nodes);
       if (data.nodes.length >= 2) {
-        const first = data.nodes[0].id;
-        const last = data.nodes[Math.min(5, data.nodes.length - 1)].id;
+        const preferredFrom = data.nodes.find((n) => n.code === 'mohammed_v');
+        const preferredTo = data.nodes.find((n) => n.code === 'marche_central');
+        const first = preferredFrom?.id ?? data.nodes[0].id;
+        const last = preferredTo?.id ?? data.nodes[Math.min(5, data.nodes.length - 1)].id;
         setFromId(first);
         setToId(last);
+        fromIdRef.current = first;
+        toIdRef.current = last;
+        await computeForPair(first, last, false);
+        hasInitializedRef.current = true;
       }
     } catch (err) {
       setError({
@@ -60,61 +137,60 @@ export default function RoutesScreen() {
     } finally {
       setLoadingNodes(false);
     }
-  }, [t.routes.loadGraphError]);
+  }, [computeForPair, t.routes.loadGraphError]);
 
   useEffect(() => {
     void loadGraph();
   }, [loadGraph]);
 
-  const compute = useCallback(async () => {
-    if (!fromId || !toId || fromId === toId) {
-      setError({
-        message: t.routes.sameNodeError,
-        isOffline: false,
-        source: 'compute',
-      });
-      return;
-    }
-
-    setComputing(true);
-    setError(null);
-    try {
-      const res = await api.getRoutes(fromId, toId);
-      setComparison(res);
-      const allCoords = [
-        ...res.comfortable.coordinates,
-        ...res.fastest.coordinates,
-      ].map((c) => ({
-        latitude: c.latitude,
-        longitude: c.longitude,
-      }));
-      if (allCoords.length >= 2) {
-        mapRef.current?.fitToCoordinates(allCoords, {
-          edgePadding: { top: 40, right: 40, bottom: 40, left: 40 },
-          animated: true,
-        });
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasInitializedRef.current) return;
+      const f = fromIdRef.current;
+      const dest = toIdRef.current;
+      if (f && dest && f !== dest) {
+        void computeForPair(f, dest, true);
       }
-    } catch (err) {
-      setError({
-        message: err instanceof ApiError ? err.message : t.routes.computeError,
-        isOffline: err instanceof ApiError ? err.isOffline : false,
-        source: 'compute',
-      });
-    } finally {
-      setComputing(false);
-    }
-  }, [fromId, toId, t.routes.computeError, t.routes.sameNodeError]);
+    }, [computeForPair])
+  );
+
+  const compute = useCallback(() => {
+    if (!fromId || !toId) return;
+    void computeForPair(fromId, toId, false);
+  }, [computeForPair, fromId, toId]);
 
   const handleSwap = () => {
-    setFromId(toId);
-    setToId(fromId);
-    setComparison(null);
+    if (!fromId || !toId) return;
+    const nextFrom = toId;
+    const nextTo = fromId;
+    setFromId(nextFrom);
+    setToId(nextTo);
+    void computeForPair(nextFrom, nextTo, false);
   };
+
+  const mapHazards = useMemo(() => {
+    if (!comparison) return [] as { hazard: RouteHazard; avoided: boolean }[];
+    const comfortableIds = new Set((comparison.comfortable.hazards ?? []).map((h) => h.id));
+    const byId = new Map<number, { hazard: RouteHazard; avoided: boolean }>();
+
+    for (const h of comparison.fastest.hazards ?? []) {
+      byId.set(h.id, { hazard: h, avoided: !comfortableIds.has(h.id) });
+    }
+    for (const h of comparison.comfortable.hazards ?? []) {
+      if (!byId.has(h.id)) {
+        byId.set(h.id, { hazard: h, avoided: false });
+      }
+    }
+    return Array.from(byId.values());
+  }, [comparison]);
+
+  const fastestStroke = theme.isDark ? '#CBD5E1' : theme.navy;
 
   const renderRouteCard = (route: ComputedRoute, isSelected: boolean) => {
     const isComfort = route.type === 'comfortable';
-    const accent = isComfort ? theme.primary : theme.navy;
+    const accent = isComfort ? theme.primary : fastestStroke;
     const routeTitle = isComfort ? t.routes.comfortable : t.routes.fastest;
+    const stopsText = route.coordinates.map((c) => c.name).join(' → ');
 
     return (
       <Pressable
@@ -148,6 +224,17 @@ export default function RoutesScreen() {
         <Text style={[styles.routeMeta, { color: theme.textSubtle }]} allowFontScaling>
           {route.distance_m} m · {route.hazards_count} {t.routes.hazardsOnRoute}
         </Text>
+
+        {isSelected && stopsText ? (
+          <View style={[styles.stopsBox, { backgroundColor: theme.surfaceMuted }]}>
+            <Text style={[styles.stopsLabel, { color: theme.textSubtle }]} allowFontScaling>
+              {t.routes.steps}
+            </Text>
+            <Text style={[styles.stopsText, { color: theme.textMuted }]} allowFontScaling>
+              {stopsText}
+            </Text>
+          </View>
+        ) : null}
 
         <View style={styles.metricsRow}>
           <View style={[styles.metricBox, { backgroundColor: theme.surfaceMuted }]}>
@@ -187,6 +274,20 @@ export default function RoutesScreen() {
       </View>
     );
   }
+
+  const fastestCoords = comparison
+    ? (comparison.fastest.path && comparison.fastest.path.length >= 2
+        ? comparison.fastest.path
+        : comparison.fastest.coordinates
+      ).map((c) => ({ latitude: c.latitude, longitude: c.longitude }))
+    : [];
+
+  const comfortableCoords = comparison
+    ? (comparison.comfortable.path && comparison.comfortable.path.length >= 2
+        ? comparison.comfortable.path
+        : comparison.comfortable.coordinates
+      ).map((c) => ({ latitude: c.latitude, longitude: c.longitude }))
+    : [];
 
   return (
     <ScrollView
@@ -232,28 +333,39 @@ export default function RoutesScreen() {
           {comparison ? (
             <>
               <Polyline
-                coordinates={comparison.fastest.coordinates.map((c) => ({
-                  latitude: c.latitude,
-                  longitude: c.longitude,
-                }))}
-                strokeColor={selected === 'fastest' ? theme.navy : '#94A3B8'}
+                coordinates={fastestCoords}
+                strokeColor={selected === 'fastest' ? fastestStroke : '#94A3B8'}
                 strokeWidth={selected === 'fastest' ? 5 : 3}
                 lineDashPattern={[6, 5]}
               />
               <Polyline
-                coordinates={comparison.comfortable.coordinates.map((c) => ({
-                  latitude: c.latitude,
-                  longitude: c.longitude,
-                }))}
+                coordinates={comfortableCoords}
                 strokeColor={selected === 'comfortable' ? theme.primary : theme.accent}
                 strokeWidth={selected === 'comfortable' ? 5 : 3}
               />
+              {mapHazards.map(({ hazard, avoided }) => {
+                const color = getSeverityColor(hazard.severity);
+                return (
+                  <Marker
+                    key={`route-hazard-${hazard.id}`}
+                    coordinate={{ latitude: hazard.latitude, longitude: hazard.longitude }}
+                    title={t.categories[hazard.category]}
+                    description={avoided ? t.routes.hazardAvoided : t.routes.hazardOnRoute}
+                    onPress={() => router.push(`/report/${hazard.id}`)}
+                    onCalloutPress={() => router.push(`/report/${hazard.id}`)}
+                  >
+                    <View style={[styles.hazardOuter, { borderColor: color }]}>
+                      <View style={[styles.hazardInner, { backgroundColor: color }]} />
+                    </View>
+                  </Marker>
+                );
+              })}
               <Marker
                 coordinate={{
                   latitude: comparison.from.latitude,
                   longitude: comparison.from.longitude,
                 }}
-                pinColor={theme.navy}
+                pinColor={theme.isDark ? '#64748B' : theme.navy}
                 title={`${t.routes.startMarker} : ${comparison.from.name}`}
               />
               <Marker
@@ -304,13 +416,16 @@ export default function RoutesScreen() {
                 style={[
                   styles.nodeChip,
                   {
-                    backgroundColor: active ? theme.navy : theme.surfaceMuted,
-                    borderColor: active ? theme.navy : 'transparent',
+                    backgroundColor: active ? (theme.isDark ? theme.surfaceMuted : theme.navy) : theme.surfaceMuted,
+                    borderColor: active ? fastestStroke : 'transparent',
                   },
                 ]}
               >
                 <Text
-                  style={[styles.nodeChipText, { color: active ? '#FFFFFF' : theme.text }]}
+                  style={[
+                    styles.nodeChipText,
+                    { color: active ? '#FFFFFF' : theme.text },
+                  ]}
                   allowFontScaling
                 >
                   {node.name}
@@ -353,7 +468,7 @@ export default function RoutesScreen() {
 
         <PrimaryButton
           label={t.routes.compare}
-          onPress={() => void compute()}
+          onPress={compute}
           loading={computing}
           disabled={!fromId || !toId || fromId === toId}
           style={{ marginTop: spacing.lg }}
@@ -399,13 +514,32 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   mapCard: {
-    height: 230,
+    height: 250,
     borderRadius: radius.xl,
     borderWidth: 1,
     overflow: 'hidden',
   },
   map: {
     flex: 1,
+  },
+  hazardOuter: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.25,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 3,
+  },
+  hazardInner: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
   },
   card: {
     borderWidth: 1,
@@ -440,7 +574,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET - 4,
     paddingHorizontal: 14,
     borderRadius: radius.pill,
-    borderWidth: 1,
+    borderWidth: 1.5,
     justifyContent: 'center',
   },
   nodeChipText: {
@@ -482,6 +616,23 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 4,
     marginBottom: spacing.md,
+  },
+  stopsBox: {
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.md,
+    gap: 2,
+  },
+  stopsLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  stopsText: {
+    fontSize: 12,
+    lineHeight: 17,
   },
   metricsRow: {
     flexDirection: 'row',

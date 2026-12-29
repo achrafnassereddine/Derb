@@ -11,6 +11,7 @@ class DemoEdge extends Model
         'to_node_id',
         'distance_m',
         'is_lit',
+        'waypoints',
     ];
 
     protected function casts(): array
@@ -18,6 +19,7 @@ class DemoEdge extends Model
         return [
             'distance_m' => 'integer',
             'is_lit' => 'boolean',
+            'waypoints' => 'array',
         ];
     }
 
