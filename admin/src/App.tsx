@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { adminApi, clearToken, getToken, setToken } from './api';
+import { AdminApiError, adminApi, clearToken, getToken, setToken } from './api';
 import {
   CATEGORY_LABELS,
+  SEVERITY_LABELS,
   STATUS_LABELS,
   type AdminReport,
   type AdminStats,
@@ -15,31 +16,57 @@ export function App() {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [filter, setFilter] = useState<ReportStatus | ''>('');
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
+  const [totalReports, setTotalReports] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [moderatingId, setModeratingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = useCallback(async (statusFilter: ReportStatus | '' = filter) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [statsRes, reportsRes] = await Promise.all([
-        adminApi.stats(),
-        adminApi.reports(statusFilter),
-      ]);
-      setStats(statsRes);
-      setReports(reportsRes.data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur de chargement.');
-    } finally {
-      setLoading(false);
-    }
-  }, [filter]);
+  const expireSession = useCallback((message: string) => {
+    clearToken();
+    setAuthenticated(false);
+    setStats(null);
+    setReports([]);
+    setError(message);
+  }, []);
+
+  const loadData = useCallback(
+    async (statusFilter: ReportStatus | '' = filter, targetPage = page) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [statsRes, reportsRes] = await Promise.all([
+          adminApi.stats(),
+          adminApi.reports(statusFilter, targetPage),
+        ]);
+        setStats(statsRes);
+        setReports(reportsRes.data);
+        setPage(reportsRes.current_page ?? targetPage);
+        setLastPage(reportsRes.last_page ?? 1);
+        setTotalReports(reportsRes.total ?? reportsRes.data.length);
+      } catch (err) {
+        if (err instanceof AdminApiError && err.status === 401) {
+          expireSession('Session expirée. Veuillez vous reconnecter.');
+          return;
+        }
+        if (err instanceof AdminApiError && err.status === 403) {
+          expireSession('Accès réservé aux administrateurs.');
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'Erreur de chargement.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [expireSession, filter, page]
+  );
 
   useEffect(() => {
     if (authenticated) {
-      void loadData(filter);
+      void loadData(filter, page);
     }
-  }, [authenticated, filter, loadData]);
+  }, [authenticated, filter, page, loadData]);
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -48,7 +75,14 @@ export function App() {
     try {
       const res = await adminApi.login(email, password);
       setToken(res.token);
+      if (res.user.is_admin === false) {
+        await adminApi.logout().catch(() => {});
+        clearToken();
+        setError('Accès réservé aux administrateurs.');
+        return;
+      }
       setPassword('');
+      setPage(1);
       setAuthenticated(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Connexion impossible.');
@@ -67,16 +101,25 @@ export function App() {
       setAuthenticated(false);
       setStats(null);
       setReports([]);
+      setError(null);
     }
   };
 
   const handleModerate = async (id: number, status: ReportStatus) => {
+    if (moderatingId !== null) return;
+    setModeratingId(id);
     setError(null);
     try {
       await adminApi.moderate(id, status);
-      await loadData(filter);
+      await loadData(filter, page);
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        expireSession('Session expirée. Veuillez vous reconnecter.');
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Modération impossible.');
+    } finally {
+      setModeratingId(null);
     }
   };
 
@@ -142,7 +185,11 @@ export function App() {
         </div>
 
         <div className="actions">
-          <button className="btn btn-secondary" onClick={() => void loadData(filter)} disabled={loading}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => void loadData(filter, page)}
+            disabled={loading}
+          >
             Actualiser
           </button>
           <button className="btn btn-secondary" onClick={() => void handleLogout()}>
@@ -179,7 +226,18 @@ export function App() {
           </section>
 
           <section className="card" style={{ marginBottom: 22 }}>
-            <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>Répartition par catégorie</h2>
+            <div className="topbar" style={{ marginBottom: 16 }}>
+              <h2 style={{ margin: 0, fontSize: 16 }}>Répartition par catégorie</h2>
+              {stats.by_severity.length > 0 && (
+                <div className="actions">
+                  {stats.by_severity.map((s) => (
+                    <span key={s.severity} className={`pill pill-sev-${s.severity}`}>
+                      {SEVERITY_LABELS[s.severity] ?? s.severity} : {s.total}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
             {stats.by_category.length === 0 ? (
               <p style={{ color: 'var(--text-muted)', margin: 0 }}>Aucune donnée disponible.</p>
             ) : (
@@ -202,13 +260,21 @@ export function App() {
 
       <section className="card">
         <div className="topbar" style={{ marginBottom: 16 }}>
-          <h2 style={{ margin: 0, fontSize: 16 }}>Signalements</h2>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 16 }}>Signalements</h2>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+              {totalReports} signalement{totalReports > 1 ? 's' : ''}
+            </p>
+          </div>
           <div className="actions">
             {(['', 'active', 'resolved', 'dismissed'] as const).map((status) => (
               <button
                 key={status || 'all'}
                 className={`btn btn-sm ${filter === status ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setFilter(status)}
+                onClick={() => {
+                  setFilter(status);
+                  setPage(1);
+                }}
               >
                 {status === '' ? 'Tous' : STATUS_LABELS[status]}
               </button>
@@ -222,7 +288,7 @@ export function App() {
               <tr>
                 <th>Catégorie</th>
                 <th>Gravité</th>
-                <th>Auteur</th>
+                <th>Auteur & Date</th>
                 <th>Votes</th>
                 <th>Statut</th>
                 <th>Actions</th>
@@ -236,58 +302,98 @@ export function App() {
                   </td>
                 </tr>
               ) : (
-                reports.map((report) => (
-                  <tr key={report.id}>
-                    <td>
-                      <strong>{CATEGORY_LABELS[report.category] ?? report.category}</strong>
-                      {report.note && (
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                          {report.note}
+                reports.map((report) => {
+                  const busy = moderatingId === report.id;
+                  return (
+                    <tr key={report.id}>
+                      <td>
+                        <strong>{CATEGORY_LABELS[report.category] ?? report.category}</strong>
+                        {report.note && (
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                            {report.note}
+                          </div>
+                        )}
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                          {report.latitude.toFixed(4)}, {report.longitude.toFixed(4)}
                         </div>
-                      )}
-                    </td>
-                    <td>{report.severity}</td>
-                    <td>{report.user?.name ?? 'Anonyme'}</td>
-                    <td>+{report.confirms_count} / -{report.disputes_count}</td>
-                    <td>
-                      <span className={`pill pill-${report.status}`}>
-                        {STATUS_LABELS[report.status]}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="actions">
-                        {report.status !== 'resolved' && (
-                          <button
-                            className="btn btn-sm btn-primary"
-                            onClick={() => void handleModerate(report.id, 'resolved')}
-                          >
-                            Résoudre
-                          </button>
-                        )}
-                        {report.status !== 'dismissed' && (
-                          <button
-                            className="btn btn-sm btn-danger"
-                            onClick={() => void handleModerate(report.id, 'dismissed')}
-                          >
-                            Rejeter
-                          </button>
-                        )}
-                        {report.status !== 'active' && (
-                          <button
-                            className="btn btn-sm btn-secondary"
-                            onClick={() => void handleModerate(report.id, 'active')}
-                          >
-                            Réactiver
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td>
+                        <span className={`pill pill-sev-${report.severity}`}>
+                          {SEVERITY_LABELS[report.severity] ?? report.severity}
+                        </span>
+                      </td>
+                      <td>
+                        <div>{report.user?.name ?? 'Anonyme'}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                          {new Date(report.created_at).toLocaleDateString('fr-FR')}
+                        </div>
+                      </td>
+                      <td>+{report.confirms_count} / -{report.disputes_count}</td>
+                      <td>
+                        <span className={`pill pill-${report.status}`}>
+                          {STATUS_LABELS[report.status]}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="actions">
+                          {report.status !== 'resolved' && (
+                            <button
+                              className="btn btn-sm btn-primary"
+                              disabled={busy}
+                              onClick={() => void handleModerate(report.id, 'resolved')}
+                            >
+                              Résoudre
+                            </button>
+                          )}
+                          {report.status !== 'dismissed' && (
+                            <button
+                              className="btn btn-sm btn-danger"
+                              disabled={busy}
+                              onClick={() => void handleModerate(report.id, 'dismissed')}
+                            >
+                              Rejeter
+                            </button>
+                          )}
+                          {report.status !== 'active' && (
+                            <button
+                              className="btn btn-sm btn-secondary"
+                              disabled={busy}
+                              onClick={() => void handleModerate(report.id, 'active')}
+                            >
+                              Réactiver
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
+
+        {lastPage > 1 && (
+          <div className="pagination">
+            <button
+              className="btn btn-sm btn-secondary"
+              disabled={loading || page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Précédent
+            </button>
+            <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+              Page {page} / {lastPage}
+            </span>
+            <button
+              className="btn btn-sm btn-secondary"
+              disabled={loading || page >= lastPage}
+              onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
+            >
+              Suivant
+            </button>
+          </div>
+        )}
       </section>
     </main>
   );

@@ -50,6 +50,7 @@ body {
   align-items: center;
   gap: 16px;
   margin-bottom: 28px;
+  flex-wrap: wrap;
 }
 
 .brand {
@@ -235,10 +236,33 @@ th {
   color: var(--danger);
 }
 
+.pill-sev-low {
+  background: rgba(15, 118, 110, 0.12);
+  color: var(--primary);
+}
+
+.pill-sev-medium {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.pill-sev-high {
+  background: rgba(194, 65, 12, 0.14);
+  color: var(--danger);
+}
+
 .actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 16px;
 }
 
 .bar-row {

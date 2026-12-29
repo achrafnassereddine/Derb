@@ -6,6 +6,8 @@ use App\Models\DemoEdge;
 use App\Models\DemoNode;
 use App\Models\Report;
 use App\Models\User;
+use App\Models\Vote;
+use App\Services\DemoRoutingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -32,6 +34,8 @@ class RoutingAndScoreTest extends TestCase
     {
         $user = User::factory()->create();
 
+        $baseline = $this->getJson('/api/score?lat=33.5731&lng=-7.5898&radius=1')->json('score');
+
         Report::create([
             'user_id' => $user->id,
             'category' => 'broken_sidewalk',
@@ -41,6 +45,10 @@ class RoutingAndScoreTest extends TestCase
             'status' => 'active',
             'expires_at' => now()->addDays(30),
         ]);
+
+        $oneHazard = $this->getJson('/api/score?lat=33.5731&lng=-7.5898&radius=1')->json('score');
+        $this->assertLessThan($baseline, $oneHazard);
+
         Report::create([
             'user_id' => $user->id,
             'category' => 'construction',
@@ -56,6 +64,7 @@ class RoutingAndScoreTest extends TestCase
         $response->assertStatus(200)
             ->assertJson(['reports_count' => 2, 'has_sufficient_data' => true]);
 
+        $this->assertLessThan($oneHazard, $response->json('score'));
         $this->assertLessThan(60, $response->json('score'));
         $this->assertGreaterThan(20, $response->json('confidence'));
     }
@@ -96,5 +105,64 @@ class RoutingAndScoreTest extends TestCase
         $this->assertSame(700, $response->json('comfortable.distance_m'));
         $this->assertSame(1, $response->json('fastest.hazards_count'));
         $this->assertSame(0, $response->json('comfortable.hazards_count'));
+        $this->assertGreaterThan($response->json('fastest.score'), $response->json('comfortable.score'));
+    }
+
+    public function test_segment_matching_catches_hazard_near_long_edge_end_and_respects_votes(): void
+    {
+        $a = DemoNode::create(['code' => 'n1', 'name' => 'N1', 'district' => 'Test', 'latitude' => 33.5800, 'longitude' => -7.6300]);
+        $b = DemoNode::create(['code' => 'n2', 'name' => 'N2', 'district' => 'Test', 'latitude' => 33.5800, 'longitude' => -7.6200]);
+        $c = DemoNode::create(['code' => 'n3', 'name' => 'N3', 'district' => 'Test', 'latitude' => 33.5860, 'longitude' => -7.6250]);
+
+        // Direct long edge A -> B (900m) vs detour A -> C -> B (1150m; extra 250m)
+        DemoEdge::create(['from_node_id' => $a->id, 'to_node_id' => $b->id, 'distance_m' => 900, 'is_lit' => true]);
+        DemoEdge::create(['from_node_id' => $a->id, 'to_node_id' => $c->id, 'distance_m' => 575, 'is_lit' => true]);
+        DemoEdge::create(['from_node_id' => $c->id, 'to_node_id' => $b->id, 'distance_m' => 575, 'is_lit' => true]);
+
+        // Place a medium hazard far from the midpoint (~370m away) but right on segment A -> B
+        $owner = User::factory()->create();
+        $report = Report::create([
+            'user_id' => $owner->id,
+            'category' => 'blocked_sidewalk',
+            'severity' => 'medium',
+            'latitude' => 33.5800,
+            'longitude' => -7.6290,
+            'status' => 'active',
+            'expires_at' => now()->addDays(14),
+        ]);
+
+        // Medium penalty (320m) > 250m detour -> comfortable route detours via C.
+        $initial = $this->getJson("/api/routes?from={$a->id}&to={$b->id}");
+        $initial->assertStatus(200);
+        $this->assertSame(1150, $initial->json('comfortable.distance_m'));
+        $this->assertSame(0, $initial->json('comfortable.hazards_count'));
+
+        // Heavy disputes reduce medium penalty below 250m -> direct route is preferred again.
+        foreach (range(1, 5) as $_) {
+            $voter = User::factory()->create();
+            Vote::create(['user_id' => $voter->id, 'report_id' => $report->id, 'vote' => 'dispute']);
+        }
+
+        $disputed = $this->getJson("/api/routes?from={$a->id}&to={$b->id}");
+        $disputed->assertStatus(200);
+        $this->assertSame(900, $disputed->json('comfortable.distance_m'));
+    }
+
+    public function test_same_node_route_validation_and_service_zero_minutes(): void
+    {
+        $a = DemoNode::create(['code' => 'same', 'name' => 'Same', 'district' => 'Test', 'latitude' => 33.5800, 'longitude' => -7.6200]);
+
+        $response = $this->getJson("/api/routes?from={$a->id}&to={$a->id}");
+        $response->assertStatus(422)
+            ->assertJsonValidationErrors(['to']);
+        $this->assertSame(
+            'Le point de départ et le point d\'arrivée doivent être différents.',
+            $response->json('errors.to.0')
+        );
+
+        $serviceResult = app(DemoRoutingService::class)->computeRoutes($a->id, $a->id);
+        $this->assertNotNull($serviceResult);
+        $this->assertSame(0, $serviceResult['fastest']['distance_m']);
+        $this->assertSame(0, $serviceResult['fastest']['estimated_minutes']);
     }
 }

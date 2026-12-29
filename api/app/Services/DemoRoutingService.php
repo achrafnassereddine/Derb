@@ -11,7 +11,9 @@ class DemoRoutingService
 {
     private const WALKING_SPEED_M_PER_MIN = 75.0; // ~4.5 km/h
 
-    private const HAZARD_RADIUS_M = 220.0;
+    private const HAZARD_CORRIDOR_M = 120.0;
+
+    private const NEAREST_EDGE_TIE_M = 20.0;
 
     private const HAZARD_PENALTY_M = [
         'low' => 140,
@@ -33,7 +35,10 @@ class DemoRoutingService
             return null;
         }
 
-        $edges = DemoEdge::all();
+        $edges = DemoEdge::all()->filter(
+            fn (DemoEdge $edge) => $nodes->has($edge->from_node_id) && $nodes->has($edge->to_node_id)
+        )->values();
+
         $activeReports = Report::active()
             ->withCount([
                 'votes as confirms_count' => fn ($q) => $q->where('vote', 'confirm'),
@@ -41,32 +46,70 @@ class DemoRoutingService
             ])
             ->get();
 
-        // Build undirected adjacency list with precomputed hazard penalties per edge.
+        // Assign each active hazard to its closest edge(s) within the corridor so a
+        // mid-block hazard does not spill onto a nearby detour edge, while hazards
+        // right at a junction (within NEAREST_EDGE_TIE_M) still affect meeting edges.
+        $reportsByEdgeId = [];
+        foreach ($edges as $edge) {
+            $reportsByEdgeId[$edge->id] = [];
+        }
+
+        if ($edges->isNotEmpty()) {
+            foreach ($activeReports as $report) {
+                $distances = [];
+                $minDist = INF;
+
+                foreach ($edges as $edge) {
+                    $from = $nodes->get($edge->from_node_id);
+                    $to = $nodes->get($edge->to_node_id);
+
+                    $dist = $this->pointToSegmentMeters(
+                        $report->latitude,
+                        $report->longitude,
+                        $from->latitude,
+                        $from->longitude,
+                        $to->latitude,
+                        $to->longitude
+                    );
+                    $distances[$edge->id] = $dist;
+                    if ($dist < $minDist) {
+                        $minDist = $dist;
+                    }
+                }
+
+                if ($minDist > self::HAZARD_CORRIDOR_M) {
+                    continue;
+                }
+
+                $threshold = min(self::HAZARD_CORRIDOR_M, $minDist + self::NEAREST_EDGE_TIE_M);
+                foreach ($distances as $edgeId => $dist) {
+                    if ($dist <= $threshold) {
+                        $reportsByEdgeId[$edgeId][] = $report;
+                    }
+                }
+            }
+        }
+
+        // Build undirected adjacency list with vote-weighted hazard penalties.
         $adjacency = [];
         foreach ($nodes as $id => $node) {
             $adjacency[$id] = [];
         }
 
         foreach ($edges as $edge) {
-            $from = $nodes->get($edge->from_node_id);
-            $to = $nodes->get($edge->to_node_id);
-            if (! $from || ! $to) {
-                continue;
-            }
+            $nearReports = collect($reportsByEdgeId[$edge->id] ?? []);
 
-            $midLat = ($from->latitude + $to->latitude) / 2;
-            $midLng = ($from->longitude + $to->longitude) / 2;
-
-            $nearReports = $activeReports->filter(
-                fn (Report $r) => $this->haversineMeters($midLat, $midLng, $r->latitude, $r->longitude) <= self::HAZARD_RADIUS_M
-            );
-
-            $penalty = 0;
+            $penalty = 0.0;
             foreach ($nearReports as $report) {
-                $penalty += self::HAZARD_PENALTY_M[$report->severity] ?? 200;
+                $base = self::HAZARD_PENALTY_M[$report->severity] ?? 200;
+                $weight = WalkabilityService::voteWeight(
+                    (int) ($report->confirms_count ?? 0),
+                    (int) ($report->disputes_count ?? 0)
+                );
+                $penalty += $base * $weight;
             }
             if (! $edge->is_lit) {
-                $penalty += 120;
+                $penalty += 120.0;
             }
 
             $reportIds = $nearReports->pluck('id')->all();
@@ -202,7 +245,9 @@ class DemoRoutingService
             'type' => $key,
             'label' => $label,
             'distance_m' => $result['distance_m'],
-            'estimated_minutes' => (int) max(1, round($result['distance_m'] / self::WALKING_SPEED_M_PER_MIN)),
+            'estimated_minutes' => $result['distance_m'] === 0
+                ? 0
+                : (int) max(1, round($result['distance_m'] / self::WALKING_SPEED_M_PER_MIN)),
             'hazards_count' => $routeReports->count(),
             'score' => $scoreData['score'],
             'confidence' => $scoreData['confidence'],
@@ -210,14 +255,30 @@ class DemoRoutingService
         ];
     }
 
-    private function haversineMeters(float $lat1, float $lng1, float $lat2, float $lng2): float
-    {
-        $earthRadius = 6371000.0;
-        $dLat = deg2rad($lat2 - $lat1);
-        $dLng = deg2rad($lng2 - $lng1);
-        $a = sin($dLat / 2) ** 2
-            + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLng / 2) ** 2;
+    private function pointToSegmentMeters(
+        float $pLat,
+        float $pLng,
+        float $aLat,
+        float $aLng,
+        float $bLat,
+        float $bLng
+    ): float {
+        $refLat = ($aLat + $bLat) / 2.0;
+        $metersPerLat = 111320.0;
+        $metersPerLng = 111320.0 * max(cos(deg2rad($refLat)), 0.01);
 
-        return 2 * $earthRadius * asin(min(1.0, sqrt($a)));
+        $bx = ($bLng - $aLng) * $metersPerLng;
+        $by = ($bLat - $aLat) * $metersPerLat;
+        $px = ($pLng - $aLng) * $metersPerLng;
+        $py = ($pLat - $aLat) * $metersPerLat;
+
+        $lenSq = ($bx * $bx) + ($by * $by);
+        if ($lenSq <= 0.0) {
+            return hypot($px, $py);
+        }
+
+        $t = max(0.0, min(1.0, (($px * $bx) + ($py * $by)) / $lenSq));
+
+        return hypot($px - ($t * $bx), $py - ($t * $by));
     }
 }

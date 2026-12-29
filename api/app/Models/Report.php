@@ -34,6 +34,22 @@ class Report extends Model
         'expires_at',
     ];
 
+    protected static function booted(): void
+    {
+        static::saved(function (Report $report): void {
+            if (DB::getDriverName() !== 'pgsql') {
+                return;
+            }
+
+            if ($report->wasRecentlyCreated || $report->wasChanged(['latitude', 'longitude'])) {
+                DB::statement(
+                    'UPDATE reports SET location = ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography WHERE id = ?',
+                    [$report->longitude, $report->latitude, $report->id]
+                );
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [

@@ -6,7 +6,6 @@ use App\Models\Report;
 use App\Models\Vote;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ReportController extends Controller
@@ -117,13 +116,6 @@ class ReportController extends Controller
             'status' => 'active',
             'expires_at' => $expiresAt,
         ]);
-
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement(
-                'UPDATE reports SET location = ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography WHERE id = ?',
-                [$lng, $lat, $report->id]
-            );
-        }
 
         $report->loadCount([
             'votes as confirms_count' => fn ($q) => $q->where('vote', 'confirm'),

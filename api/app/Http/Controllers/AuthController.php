@@ -31,6 +31,7 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
+                'is_admin' => (bool) $user->is_admin,
             ],
             'token' => $token,
         ], 201);
@@ -59,6 +60,7 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
+                'is_admin' => (bool) $user->is_admin,
             ],
             'token' => $token,
         ]);
@@ -72,6 +74,7 @@ class AuthController extends Controller
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
+            'is_admin' => (bool) $user->is_admin,
         ]);
     }
 

@@ -1,9 +1,11 @@
 export type ReportStatus = 'active' | 'resolved' | 'dismissed';
+export type ReportSeverity = 'low' | 'medium' | 'high';
 
 export interface AdminUser {
   id: number;
   name: string;
   email: string;
+  is_admin?: boolean;
 }
 
 export interface AdminStats {
@@ -22,7 +24,7 @@ export interface AdminStats {
 export interface AdminReport {
   id: number;
   category: string;
-  severity: string;
+  severity: ReportSeverity | string;
   note: string | null;
   latitude: number;
   longitude: number;
@@ -33,6 +35,14 @@ export interface AdminReport {
   user: { id: number; name: string } | null;
 }
 
+export interface PaginatedReports {
+  data: AdminReport[];
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+}
+
 export const CATEGORY_LABELS: Record<string, string> = {
   broken_sidewalk: 'Trottoir dégradé',
   blocked_sidewalk: 'Trottoir obstrué',
@@ -41,6 +51,12 @@ export const CATEGORY_LABELS: Record<string, string> = {
   no_ramp: 'Absence de rampe',
   poor_lighting: 'Éclairage insuffisant',
   unsafe_crossing: 'Traversée difficile',
+};
+
+export const SEVERITY_LABELS: Record<string, string> = {
+  low: 'Faible',
+  medium: 'Modérée',
+  high: 'Élevée',
 };
 
 export const STATUS_LABELS: Record<ReportStatus, string> = {

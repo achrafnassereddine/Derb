@@ -39,6 +39,12 @@ class RoutingController extends Controller
         $validated = $request->validate([
             'from' => ['required', 'integer', 'exists:demo_nodes,id'],
             'to' => ['required', 'integer', 'exists:demo_nodes,id', 'different:from'],
+        ], [
+            'from.required' => 'Veuillez sélectionner un point de départ.',
+            'from.exists' => 'Le point de départ sélectionné est introuvable.',
+            'to.required' => 'Veuillez sélectionner un point d\'arrivée.',
+            'to.exists' => 'Le point d\'arrivée sélectionné est introuvable.',
+            'to.different' => 'Le point de départ et le point d\'arrivée doivent être différents.',
         ]);
 
         $result = $routing->computeRoutes((int) $validated['from'], (int) $validated['to']);

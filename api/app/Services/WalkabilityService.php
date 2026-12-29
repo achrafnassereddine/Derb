@@ -7,16 +7,25 @@ use Illuminate\Support\Collection;
 
 class WalkabilityService
 {
+    private const BASE_SCORE = 80;
+
     private const SEVERITY_PENALTY = [
         'low' => 6,
         'medium' => 14,
         'high' => 24,
     ];
 
+    public static function voteWeight(int $confirms, int $disputes): float
+    {
+        return ($confirms + $disputes) > 0
+            ? 0.5 + (($confirms + 0.5) / ($confirms + $disputes + 1))
+            : 1.0;
+    }
+
     /**
      * Compute walkability score (0-100) and a separate confidence (0-100%)
      * for active reports near a coordinate. Missing data lowers confidence
-     * and never counts as good.
+     * and never counts as 100 / guaranteed good.
      */
     public function scoreArea(float $lat, float $lng, float $radiusKm = 1.0): array
     {
@@ -46,20 +55,14 @@ class WalkabilityService
             $totalVotes += $confirms + $disputes;
 
             $base = self::SEVERITY_PENALTY[$report->severity] ?? 10;
-            // Votes adjust weight: confirmed hazards weigh more, disputed hazards weigh less.
-            $voteFactor = ($confirms + $disputes) > 0
-                ? 0.5 + (($confirms + 0.5) / ($confirms + $disputes + 1))
-                : 1.0;
-
-            $totalPenalty += $base * $voteFactor;
+            $totalPenalty += $base * self::voteWeight($confirms, $disputes);
         }
 
-        // Score reflects observed penalties (capped at 0-100).
-        // When there are zero reports, keep a neutral baseline (50) with low confidence
-        // so missing data is never falsely reported as "100 / excellent".
+        // Start from BASE_SCORE (80) so unobserved areas never claim 100/excellent
+        // AND adding hazards always strictly lowers the score (no score inversion).
         $score = $count === 0
-            ? 50
-            : (int) max(0, min(100, round(100 - $totalPenalty)));
+            ? self::BASE_SCORE
+            : (int) max(0, min(self::BASE_SCORE, round(self::BASE_SCORE - $totalPenalty)));
 
         // Confidence starts low when data is missing and grows with observations + votes.
         $reportConfidence = min(60, $count * 12);

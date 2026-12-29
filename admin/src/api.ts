@@ -1,7 +1,17 @@
-import type { AdminReport, AdminStats, AdminUser, ReportStatus } from './types';
+import type { AdminReport, AdminStats, AdminUser, PaginatedReports, ReportStatus } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const TOKEN_KEY = 'derb_admin_token';
+
+export class AdminApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'AdminApiError';
+    this.status = status;
+  }
+}
 
 export function getToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY);
@@ -30,7 +40,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || data.message || `Erreur HTTP ${response.status}`);
+    throw new AdminApiError(
+      data.error || data.message || `Erreur HTTP ${response.status}`,
+      response.status
+    );
   }
   return data as T;
 }
@@ -48,8 +61,11 @@ export const adminApi = {
   stats(): Promise<AdminStats> {
     return request('/api/admin/stats');
   },
-  reports(status?: ReportStatus | ''): Promise<{ data: AdminReport[] }> {
-    const q = status ? `?status=${encodeURIComponent(status)}` : '';
+  reports(status?: ReportStatus | '', page = 1): Promise<PaginatedReports> {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (page > 1) params.set('page', String(page));
+    const q = params.toString() ? `?${params.toString()}` : '';
     return request(`/api/admin/reports${q}`);
   },
   moderate(id: number, status: ReportStatus): Promise<AdminReport> {
