@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
+  type StyleProp,
   Text,
   type ViewStyle,
 } from 'react-native';
@@ -17,7 +18,7 @@ interface PrimaryButtonProps {
   loading?: boolean;
   disabled?: boolean;
   accessibilityHint?: string;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
 export function PrimaryButton({
@@ -34,9 +35,9 @@ export function PrimaryButton({
 
   const backgroundColor =
     variant === 'primary'
-      ? theme.primary
+      ? theme.primaryFill
       : variant === 'danger'
-        ? theme.danger
+        ? theme.dangerFill
         : variant === 'secondary'
           ? theme.surfaceMuted
           : 'transparent';
@@ -92,5 +93,6 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
 });

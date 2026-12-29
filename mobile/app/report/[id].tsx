@@ -24,12 +24,16 @@ export default function ReportDetailScreen() {
   const [report, setReport] = useState<HazardReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [voting, setVoting] = useState<VoteChoice | null>(null);
-  const [error, setError] = useState<{ message: string; isOffline: boolean } | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    isOffline: boolean;
+    status?: number;
+  } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const reportId = Number(id);
-    if (!reportId) {
+    if (!Number.isInteger(reportId) || reportId <= 0) {
       setLoading(false);
       return;
     }
@@ -42,6 +46,7 @@ export default function ReportDetailScreen() {
       setError({
         message: err instanceof ApiError ? err.message : t.detail.loadError,
         isOffline: err instanceof ApiError ? err.isOffline : false,
+        status: err instanceof ApiError ? err.status : undefined,
       });
     } finally {
       setLoading(false);
@@ -108,10 +113,17 @@ export default function ReportDetailScreen() {
   }
 
   if (!report) {
+    const isNotFound = !error || error.status === 404;
     return (
       <View style={[styles.root, { backgroundColor: theme.background }]}>
         <EmptyView
-          title={t.detail.notFound}
+          title={
+            isNotFound
+              ? t.detail.notFound
+              : error.isOffline
+                ? t.common.offlineTitle
+                : t.common.errorTitle
+          }
           description={error?.message ?? t.detail.notFoundBody}
           actionLabel={t.common.retry}
           onAction={() => void load()}
@@ -128,7 +140,8 @@ export default function ReportDetailScreen() {
   const statusMeta = (() => {
     switch (effectiveStatus) {
       case 'resolved':
-        return { label: t.detail.statusResolved, bg: theme.primarySoft, fg: theme.primary };
+        return { label: t.detail.statusResolved, bg: theme.surfaceMuted, fg: theme.textMuted };
+      case 'dismissed':
       case 'rejected':
         return { label: t.detail.statusRejected, bg: theme.dangerSurface, fg: theme.danger };
       case 'hidden':
@@ -328,15 +341,17 @@ export default function ReportDetailScreen() {
           <Text style={[styles.ownNotice, { color: theme.textSubtle }]} allowFontScaling>
             {t.detail.inactiveReport}
           </Text>
+        ) : !user ? (
+          <PrimaryButton
+            label={t.detail.signInToVote}
+            variant="primary"
+            onPress={() => router.push('/(tabs)/profile')}
+          />
         ) : (
           <View style={styles.voteActions}>
             <PrimaryButton
               label={
-                !user
-                  ? t.detail.signInToVote
-                  : report.user_vote === 'confirm'
-                    ? `✓ ${t.detail.confirm}`
-                    : t.detail.confirm
+                report.user_vote === 'confirm' ? `✓ ${t.detail.confirm}` : t.detail.confirm
               }
               variant={report.user_vote === 'dispute' ? 'secondary' : 'primary'}
               onPress={() => void handleVote('confirm')}

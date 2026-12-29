@@ -357,8 +357,8 @@ export default function ProfileScreen() {
                 style={[
                   styles.checkbox,
                   {
-                    borderColor: consent ? theme.primary : theme.border,
-                    backgroundColor: consent ? theme.primary : theme.surface,
+                    borderColor: consent ? theme.primaryFill : theme.border,
+                    backgroundColor: consent ? theme.primaryFill : theme.surface,
                   },
                 ]}
               >

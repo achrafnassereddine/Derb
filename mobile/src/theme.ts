@@ -12,10 +12,12 @@ export interface AppTheme {
   border: string;
   borderSubtle: string;
   primary: string;
+  primaryFill: string;
   primarySoft: string;
   primaryText: string;
   accent: string;
   danger: string;
+  dangerFill: string;
   dangerSurface: string;
   dangerBorder: string;
   navy: string;
@@ -32,14 +34,16 @@ const lightTheme: AppTheme = {
   surfaceMuted: '#EDF1F5',
   text: '#0F172A',
   textMuted: '#475569',
-  textSubtle: '#64748B',
+  textSubtle: '#526071',
   border: '#E2E8F0',
   borderSubtle: '#EEF2F6',
   primary: '#0F766E',
+  primaryFill: '#0F766E',
   primarySoft: 'rgba(15, 118, 110, 0.10)',
   primaryText: '#FFFFFF',
   accent: '#0D9488',
   danger: '#C2410C',
+  dangerFill: '#C2410C',
   dangerSurface: '#FFF8F3',
   dangerBorder: 'rgba(194, 65, 12, 0.25)',
   navy: '#0F172A',
@@ -59,14 +63,16 @@ const darkTheme: AppTheme = {
   textSubtle: '#94A3B8',
   border: '#253249',
   borderSubtle: '#1B273D',
-  primary: '#0D9488',
+  primary: '#14B8A6',
+  primaryFill: '#0F766E',
   primarySoft: 'rgba(13, 148, 136, 0.18)',
   primaryText: '#FFFFFF',
   accent: '#14B8A6',
-  danger: '#EA580C',
+  danger: '#FB923C',
+  dangerFill: '#C2410C',
   dangerSurface: 'rgba(194, 65, 12, 0.14)',
-  dangerBorder: 'rgba(234, 88, 12, 0.35)',
-  navy: '#0F172A',
+  dangerBorder: 'rgba(251, 146, 60, 0.40)',
+  navy: '#334155',
   warning: '#F59E0B',
   success: '#14B8A6',
   overlay: 'rgba(11, 18, 32, 0.86)',

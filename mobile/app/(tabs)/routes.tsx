@@ -118,9 +118,13 @@ export default function RoutesScreen() {
       setNodes(data.nodes);
       if (data.nodes.length >= 2) {
         const preferredFrom = data.nodes.find((n) => n.code === 'mohammed_v');
-        const preferredTo = data.nodes.find((n) => n.code === 'marche_central');
         const first = preferredFrom?.id ?? data.nodes[0].id;
-        const last = preferredTo?.id ?? data.nodes[Math.min(5, data.nodes.length - 1)].id;
+        const preferredTo = data.nodes.find((n) => n.code === 'marche_central' && n.id !== first);
+        const fallbackTo =
+          data.nodes.find((n, idx) => idx === Math.min(5, data.nodes.length - 1) && n.id !== first) ??
+          data.nodes.find((n) => n.id !== first) ??
+          data.nodes[0];
+        const last = preferredTo?.id ?? fallbackTo.id;
         setFromId(first);
         setToId(last);
         fromIdRef.current = first;
@@ -416,7 +420,7 @@ export default function RoutesScreen() {
                 style={[
                   styles.nodeChip,
                   {
-                    backgroundColor: active ? (theme.isDark ? theme.surfaceMuted : theme.navy) : theme.surfaceMuted,
+                    backgroundColor: active ? theme.navy : theme.surfaceMuted,
                     borderColor: active ? fastestStroke : 'transparent',
                   },
                 ]}
@@ -450,8 +454,8 @@ export default function RoutesScreen() {
                 style={[
                   styles.nodeChip,
                   {
-                    backgroundColor: active ? theme.primary : theme.surfaceMuted,
-                    borderColor: active ? theme.primary : 'transparent',
+                    backgroundColor: active ? theme.primaryFill : theme.surfaceMuted,
+                    borderColor: active ? theme.primaryFill : 'transparent',
                   },
                 ]}
               >

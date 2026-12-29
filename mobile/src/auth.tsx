@@ -1,10 +1,18 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, ApiError, clearStoredToken, getStoredToken, setStoredToken } from './api';
+import {
+  api,
+  ApiError,
+  clearStoredToken,
+  getStoredToken,
+  setStoredToken,
+  setUnauthorizedHandler,
+} from './api';
 import type { User } from './types';
 
 interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
+  sessionOffline: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string, consent: boolean) => Promise<void>;
   logout: () => Promise<void>;
@@ -17,22 +25,37 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionOffline, setSessionOffline] = useState(false);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      void clearStoredToken();
+      setUser(null);
+      setSessionOffline(false);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   const refreshUser = useCallback(async () => {
     const token = await getStoredToken();
     if (!token) {
       setUser(null);
+      setSessionOffline(false);
       setIsLoading(false);
       return;
     }
     try {
       const current = await api.me();
       setUser(current);
+      setSessionOffline(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         await clearStoredToken();
+        setUser(null);
+        setSessionOffline(false);
+      } else {
+        setSessionOffline(true);
       }
-      setUser(null);
     } finally {
       setIsLoading(false);
     }
@@ -46,6 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const result = await api.login({ email: email.trim().toLowerCase(), password });
     await setStoredToken(result.token);
     setUser(result.user);
+    setSessionOffline(false);
   }, []);
 
   const register = useCallback(
@@ -58,6 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       await setStoredToken(result.token);
       setUser(result.user);
+      setSessionOffline(false);
     },
     []
   );
@@ -70,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       await clearStoredToken();
       setUser(null);
+      setSessionOffline(false);
     }
   }, []);
 
@@ -77,11 +103,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await api.deleteAccount();
     await clearStoredToken();
     setUser(null);
+    setSessionOffline(false);
   }, []);
 
   return (
     <AuthContext.Provider
-      value={{ user, isLoading, login, register, logout, deleteAccount, refreshUser }}
+      value={{ user, isLoading, sessionOffline, login, register, logout, deleteAccount, refreshUser }}
     >
       {children}
     </AuthContext.Provider>

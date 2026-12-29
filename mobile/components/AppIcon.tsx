@@ -92,7 +92,34 @@ export function AppIcon({
     );
   }
 
-  if (name === 'alert' || name === 'offline') {
+  if (name === 'offline') {
+    return (
+      <View
+        style={[
+          styles.centered,
+          {
+            width: s,
+            height: s,
+            borderRadius: s / 2,
+            borderWidth: 2,
+            borderColor: color,
+          },
+        ]}
+      >
+        <View
+          style={{
+            width: s * 0.88,
+            height: 2,
+            backgroundColor: color,
+            borderRadius: 1,
+            transform: [{ rotate: '-45deg' }],
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'alert') {
     return (
       <View
         style={[
@@ -114,25 +141,15 @@ export function AppIcon({
 
   if (name === 'check') {
     return (
-      <View
-        style={[
-          styles.centered,
-          {
-            width: s,
-            height: s,
-            borderRadius: s / 2,
-            backgroundColor: color,
-          },
-        ]}
-      >
+      <View style={[styles.centered, { width: s, height: s }]}>
         <View
           style={{
-            width: s * 0.42,
-            height: s * 0.24,
-            borderLeftWidth: 2,
-            borderBottomWidth: 2,
-            borderColor: '#FFFFFF',
-            transform: [{ rotate: '-45deg' }, { translateY: -1 }],
+            width: s * 0.56,
+            height: s * 0.3,
+            borderLeftWidth: 2.2,
+            borderBottomWidth: 2.2,
+            borderColor: color,
+            transform: [{ rotate: '-45deg' }, { translateY: -s * 0.08 }],
           }}
         />
       </View>
@@ -171,9 +188,37 @@ export function AppIcon({
 
   if (name === 'swap') {
     return (
-      <View style={[styles.centered, { width: s, height: s, gap: 3 }]}>
-        <View style={{ width: s * 0.62, height: 2, backgroundColor: color, borderRadius: 1 }} />
-        <View style={{ width: s * 0.62, height: 2, backgroundColor: color, borderRadius: 1 }} />
+      <View style={[styles.centered, { width: s, height: s, gap: s * 0.22 }]}>
+        <View style={{ width: s * 0.66, height: 2, backgroundColor: color, borderRadius: 1 }}>
+          <View
+            style={{
+              position: 'absolute',
+              right: 0,
+              top: -s * 0.11,
+              width: s * 0.24,
+              height: s * 0.24,
+              borderTopWidth: 2,
+              borderRightWidth: 2,
+              borderColor: color,
+              transform: [{ rotate: '45deg' }],
+            }}
+          />
+        </View>
+        <View style={{ width: s * 0.66, height: 2, backgroundColor: color, borderRadius: 1 }}>
+          <View
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: -s * 0.11,
+              width: s * 0.24,
+              height: s * 0.24,
+              borderBottomWidth: 2,
+              borderLeftWidth: 2,
+              borderColor: color,
+              transform: [{ rotate: '45deg' }],
+            }}
+          />
+        </View>
       </View>
     );
   }
@@ -197,7 +242,7 @@ export function AppIcon({
             width: s * 0.62,
             height: 2,
             backgroundColor: color,
-            transform: [{ rotate: '-45deg' }],
+            transform: [{ rotate: '45deg' }],
             borderRadius: 1,
           }}
         />

@@ -52,6 +52,7 @@ export default function ReportScreen() {
   const [note, setNote] = useState('');
   const [coords, setCoords] = useState<{ latitude: number; longitude: number }>(DEFAULT_PIN);
   const [isManualPin, setIsManualPin] = useState(true);
+  const [hasConfirmedLocation, setHasConfirmedLocation] = useState(false);
   const [locLoading, setLocLoading] = useState(true);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [canAskAgain, setCanAskAgain] = useState(true);
@@ -95,6 +96,8 @@ export default function ReportScreen() {
         };
         setCoords(next);
         setIsManualPin(false);
+        setHasConfirmedLocation(true);
+        setError(null);
         animateMapTo(next.latitude, next.longitude);
       } catch {
         setError({
@@ -118,11 +121,17 @@ export default function ReportScreen() {
       longitude: next.longitude,
     });
     setIsManualPin(true);
+    setHasConfirmedLocation(true);
   }, []);
 
   const handleSubmit = async () => {
     if (!user) {
       router.push('/(tabs)/profile');
+      return;
+    }
+    if (!hasConfirmedLocation) {
+      setError({ message: t.report.locationRequiredBody, isOffline: false });
+      Alert.alert(t.report.locationRequired, t.report.locationRequiredBody);
       return;
     }
 
@@ -196,7 +205,7 @@ export default function ReportScreen() {
           ]}
         >
           <View style={styles.stepHeader}>
-            <Text style={[styles.stepNumber, { color: theme.accent }]}>01</Text>
+            <Text style={[styles.stepNumber, { color: theme.primary }]}>01</Text>
             <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
               {t.report.step1}
             </Text>
@@ -215,8 +224,8 @@ export default function ReportScreen() {
                   style={[
                     styles.chip,
                     {
-                      backgroundColor: active ? (theme.isDark ? theme.primary : theme.navy) : theme.surfaceMuted,
-                      borderColor: active ? (theme.isDark ? theme.primary : theme.navy) : 'transparent',
+                      backgroundColor: active ? (theme.isDark ? theme.primaryFill : theme.navy) : theme.surfaceMuted,
+                      borderColor: active ? (theme.isDark ? theme.primaryFill : theme.navy) : 'transparent',
                     },
                   ]}
                 >
@@ -240,7 +249,7 @@ export default function ReportScreen() {
           ]}
         >
           <View style={styles.stepHeader}>
-            <Text style={[styles.stepNumber, { color: theme.accent }]}>02</Text>
+            <Text style={[styles.stepNumber, { color: theme.primary }]}>02</Text>
             <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
               {t.report.step2}
             </Text>
@@ -284,7 +293,7 @@ export default function ReportScreen() {
           ]}
         >
           <View style={styles.stepHeader}>
-            <Text style={[styles.stepNumber, { color: theme.accent }]}>03</Text>
+            <Text style={[styles.stepNumber, { color: theme.primary }]}>03</Text>
             <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
               {t.report.step3}
             </Text>
@@ -321,7 +330,7 @@ export default function ReportScreen() {
         >
           <View style={styles.stepHeaderRow}>
             <View style={styles.stepHeader}>
-              <Text style={[styles.stepNumber, { color: theme.accent }]}>04</Text>
+              <Text style={[styles.stepNumber, { color: theme.primary }]}>04</Text>
               <Text style={[styles.sectionLabel, { color: theme.text }]} allowFontScaling>
                 {t.report.step4}
               </Text>
@@ -329,17 +338,33 @@ export default function ReportScreen() {
             <View
               style={[
                 styles.modePill,
-                { backgroundColor: isManualPin ? theme.surfaceMuted : theme.primarySoft },
+                {
+                  backgroundColor: !hasConfirmedLocation
+                    ? theme.dangerSurface
+                    : isManualPin
+                      ? theme.surfaceMuted
+                      : theme.primarySoft,
+                },
               ]}
             >
               <Text
                 style={[
                   styles.modePillText,
-                  { color: isManualPin ? theme.textMuted : theme.primary },
+                  {
+                    color: !hasConfirmedLocation
+                      ? theme.danger
+                      : isManualPin
+                        ? theme.textMuted
+                        : theme.primary,
+                  },
                 ]}
                 allowFontScaling
               >
-                {isManualPin ? t.report.manualPin : t.report.gpsActive}
+                {!hasConfirmedLocation
+                  ? t.report.locationRequired
+                  : isManualPin
+                    ? t.report.manualPin
+                    : t.report.gpsActive}
               </Text>
             </View>
           </View>
@@ -396,7 +421,9 @@ export default function ReportScreen() {
               <Text style={[styles.locationValue, { color: theme.text }]} allowFontScaling>
                 {locLoading
                   ? t.report.locating
-                  : `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`}
+                  : hasConfirmedLocation
+                    ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+                    : t.report.locationUnavailable}
               </Text>
               <Text style={[styles.locationHint, { color: theme.textSubtle }]} allowFontScaling>
                 {t.report.noHistory}

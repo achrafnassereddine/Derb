@@ -11,6 +11,8 @@ export type Severity = 'low' | 'medium' | 'high';
 
 export type VoteChoice = 'confirm' | 'dispute';
 
+export type ReportStatus = 'active' | 'resolved' | 'dismissed' | 'rejected' | 'hidden' | 'expired';
+
 export interface User {
   id: number;
   name: string;
@@ -25,7 +27,7 @@ export interface HazardReport {
   note: string | null;
   latitude: number;
   longitude: number;
-  status?: string;
+  status?: ReportStatus;
   confirms_count?: number;
   disputes_count?: number;
   user_vote?: VoteChoice | null;
@@ -45,7 +47,7 @@ export const HAZARD_CATEGORIES: { value: HazardCategory; label: string; shortLab
 ];
 
 export const SEVERITY_OPTIONS: { value: Severity; label: string; color: string }[] = [
-  { value: 'low', label: 'Faible', color: '#0D9488' },
+  { value: 'low', label: 'Faible', color: '#0F766E' },
   { value: 'medium', label: 'Modérée', color: '#B45309' },
   { value: 'high', label: 'Élevée', color: '#C2410C' },
 ];

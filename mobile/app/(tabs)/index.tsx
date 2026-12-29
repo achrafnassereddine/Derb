@@ -40,6 +40,7 @@ export default function MapScreen() {
   const userRegionRef = useRef<Region>(CASABLANCA_REGION);
   const permissionDeniedRef = useRef(false);
   const hasInitializedRef = useRef(false);
+  const reportsRequestIdRef = useRef(0);
 
   const [reports, setReports] = useState<HazardReport[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<HazardCategory | 'all'>('all');
@@ -79,16 +80,16 @@ export default function MapScreen() {
 
   const fetchReports = useCallback(
     async (coords?: { latitude: number; longitude: number }) => {
+      const reqId = ++reportsRequestIdRef.current;
       setLoading(true);
       setError(null);
       try {
         const center = coords ?? CASABLANCA_REGION;
         const [reportsResult, scoreResult] = await Promise.allSettled([
-          api.listReports(
-            coords ? { lat: coords.latitude, lng: coords.longitude, radius: 10 } : undefined
-          ),
+          api.listReports({ lat: center.latitude, lng: center.longitude, radius: 10 }),
           api.getScore(center.latitude, center.longitude, 3.0),
         ]);
+        if (reportsRequestIdRef.current !== reqId) return;
         if (reportsResult.status === 'rejected') {
           throw reportsResult.reason;
         }
@@ -99,6 +100,7 @@ export default function MapScreen() {
           setAreaScore(null);
         }
       } catch (err) {
+        if (reportsRequestIdRef.current !== reqId) return;
         if (err instanceof ApiError) {
           setError({ message: err.message, isOffline: err.isOffline });
         } else {
@@ -108,7 +110,7 @@ export default function MapScreen() {
           });
         }
       } finally {
-        setLoading(false);
+        if (reportsRequestIdRef.current === reqId) setLoading(false);
       }
     },
     [t.map.loadError]
@@ -139,8 +141,14 @@ export default function MapScreen() {
     ...HAZARD_CATEGORIES.map((c) => ({ value: c.value, label: t.shortCategories[c.value] })),
   ];
 
-  const activeWord = filteredReports.length > 1 ? t.common.activePlural : t.common.active;
-  const reportWord = filteredReports.length > 1 ? t.map.reportsPlural : t.map.reports;
+  const validReports = filteredReports.filter(
+    (r) =>
+      Number.isFinite(r.latitude) &&
+      Number.isFinite(r.longitude) &&
+      (r.latitude !== 0 || r.longitude !== 0)
+  );
+  const activeWord = validReports.length > 1 ? t.common.activePlural : t.common.active;
+  const reportWord = validReports.length > 1 ? t.map.reportsPlural : t.map.reports;
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
@@ -153,8 +161,7 @@ export default function MapScreen() {
         userInterfaceStyle={theme.isDark ? 'dark' : 'light'}
         accessibilityLabel={t.map.mapA11y}
       >
-        {filteredReports.map((report) => {
-          if (!report.latitude && !report.longitude) return null;
+        {validReports.map((report) => {
           const color = getSeverityColor(report.severity);
           const categoryLabel = t.categories[report.category] ?? report.category;
           const severityLabel = t.severities[report.severity] ?? report.severity;
@@ -168,7 +175,7 @@ export default function MapScreen() {
               title={categoryLabel}
               description={`${t.map.severityLabel} : ${severityLabel}`}
               accessibilityLabel={`${categoryLabel}, ${t.map.severityLabel} ${severityLabel}`}
-              onPress={() => router.push(`/report/${report.id}`)}
+              tracksViewChanges={false}
               onCalloutPress={() => router.push(`/report/${report.id}`)}
             >
               <View style={[styles.markerOuter, { borderColor: color }]}>
@@ -208,7 +215,7 @@ export default function MapScreen() {
                 { backgroundColor: error ? theme.dangerSurface : theme.primarySoft },
               ]}
               accessibilityLabel={
-                error ? t.common.offline : `${filteredReports.length} ${reportWord}`
+                error ? t.common.offline : `${validReports.length} ${reportWord}`
               }
             >
               <View
@@ -224,7 +231,7 @@ export default function MapScreen() {
                 ]}
                 allowFontScaling
               >
-                {error ? t.common.offline : `${filteredReports.length} ${activeWord}`}
+                {error ? t.common.offline : `${validReports.length} ${activeWord}`}
               </Text>
             </View>
           </View>
@@ -321,7 +328,7 @@ export default function MapScreen() {
                 ? t.map.refreshing
                 : areaScore
                   ? `${t.map.score} ${areaScore.score}/100 · ${t.map.confidence} ${areaScore.confidence}%`
-                  : `${filteredReports.length} ${reportWord}`}
+                  : `${validReports.length} ${reportWord}`}
             </Text>
             <Text style={[styles.bottomSubtitle, { color: theme.textSubtle }]} allowFontScaling>
               {t.common.disclaimer}
@@ -363,7 +370,7 @@ export default function MapScreen() {
               style={({ pressed }) => [
                 styles.iconBtn,
                 {
-                  backgroundColor: theme.primary,
+                  backgroundColor: theme.primaryFill,
                   opacity: pressed ? 0.8 : 1,
                 },
               ]}

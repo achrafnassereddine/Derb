@@ -3,6 +3,7 @@ import type {
   DemoNode,
   HazardCategory,
   HazardReport,
+  ReportStatus,
   RouteComparison,
   Severity,
   User,
@@ -13,6 +14,12 @@ import type {
 const TOKEN_KEY = 'derb_auth_token';
 
 export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -75,9 +82,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     headers['Content-Type'] = 'application/json';
   }
 
+  let hadToken = false;
   if (auth) {
     const token = await getStoredToken();
     if (token) {
+      hadToken = true;
       headers.Authorization = `Bearer ${token}`;
     }
   }
@@ -93,10 +102,13 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
-  } catch {
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === 'AbortError';
     throw new ApiError(
-      'Impossible de joindre le serveur. Vérifiez votre connexion Wi-Fi et que l’API est démarrée.',
-      { isOffline: true }
+      isTimeout
+        ? 'Le serveur met trop de temps à répondre. Veuillez réessayer.'
+        : 'Impossible de joindre le serveur. Vérifiez votre connexion Wi-Fi et que l’API est démarrée.',
+      { isOffline: !isTimeout }
     );
   } finally {
     clearTimeout(timer);
@@ -113,6 +125,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   if (!response.ok) {
+    if (response.status === 401 && auth && hadToken) {
+      unauthorizedHandler?.();
+    }
+
     const payload = (data && typeof data === 'object' ? data : {}) as {
       message?: string;
       error?: string;
@@ -161,9 +177,17 @@ function normalizeReport(raw: Record<string, unknown>): HazardReport {
     note: typeof raw.note === 'string' ? raw.note : null,
     latitude,
     longitude,
-    status: typeof raw.status === 'string' ? raw.status : undefined,
-    confirms_count: typeof raw.confirms_count === 'number' ? raw.confirms_count : undefined,
-    disputes_count: typeof raw.disputes_count === 'number' ? raw.disputes_count : undefined,
+    status: typeof raw.status === 'string' ? (raw.status as ReportStatus) : undefined,
+    confirms_count: (() => {
+      if (raw.confirms_count === null || raw.confirms_count === undefined || raw.confirms_count === '') return undefined;
+      const n = Number(raw.confirms_count);
+      return Number.isFinite(n) ? n : undefined;
+    })(),
+    disputes_count: (() => {
+      if (raw.disputes_count === null || raw.disputes_count === undefined || raw.disputes_count === '') return undefined;
+      const n = Number(raw.disputes_count);
+      return Number.isFinite(n) ? n : undefined;
+    })(),
     user_vote: (raw.user_vote as VoteChoice | null | undefined) ?? null,
     created_at: typeof raw.created_at === 'string' ? raw.created_at : undefined,
     expires_at: typeof raw.expires_at === 'string' ? raw.expires_at : null,

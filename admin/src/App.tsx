@@ -99,6 +99,8 @@ export function App() {
   const [totalReports, setTotalReports] = useState(0);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [busyRowIds, setBusyRowIds] = useState<Set<number>>(() => new Set());
+  const [confirmDismissRowId, setConfirmDismissRowId] = useState<number | null>(null);
 
   // Map data
   const [mapFilters, setMapFilters] = useState<Pick<ReportFilters, 'status' | 'category' | 'severity' | 'disputed'>>({
@@ -123,6 +125,10 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; kind: 'ok' | 'error' } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const drawerReportIdRef = useRef<number | null>(null);
+  const drawerRequestIdRef = useRef(0);
+  const queueRequestIdRef = useRef(0);
+  const mapRequestIdRef = useRef(0);
 
   const showToast = useCallback((message: string, kind: 'ok' | 'error' = 'ok') => {
     setToast({ message, kind });
@@ -141,18 +147,31 @@ export function App() {
     };
   }, []);
 
+  const closeDrawer = useCallback(() => {
+    drawerRequestIdRef.current += 1;
+    drawerReportIdRef.current = null;
+    setDrawerReportId(null);
+    setDrawerDetail(null);
+    setDrawerLoading(false);
+    setConfirmTrash(false);
+  }, []);
+
   const expireSession = useCallback((message: string) => {
+    queueRequestIdRef.current += 1;
+    mapRequestIdRef.current += 1;
     clearToken();
     setAuthenticated(false);
     setAdminUser(null);
     setStats(null);
     setReports([]);
     setMapData(null);
-    setDrawerReportId(null);
-    setDrawerDetail(null);
+    closeDrawer();
     setSelectedIds([]);
+    setBusyRowIds(new Set());
+    setConfirmBulkDelete(false);
+    setConfirmDismissRowId(null);
     setError(message);
-  }, []);
+  }, [closeDrawer]);
 
   const handleApiError = useCallback(
     (err: unknown, fallback: string) => {
@@ -203,16 +222,24 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  useEffect(() => {
+    setConfirmBulkDelete(false);
+  }, [selectedIds, filters]);
+
+  useEffect(() => {
+    setConfirmDismissRowId(null);
+  }, [filters]);
+
   // Escape closes drawer
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && drawerReportId !== null) {
-        setDrawerReportId(null);
+      if (e.key === 'Escape' && drawerReportId !== null && !drawerBusy) {
+        closeDrawer();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drawerReportId]);
+  }, [closeDrawer, drawerBusy, drawerReportId]);
 
   const loadStats = useCallback(async () => {
     try {
@@ -225,18 +252,21 @@ export function App() {
 
   const loadQueue = useCallback(
     async (nextFilters: ReportFilters) => {
+      const reqId = ++queueRequestIdRef.current;
       setLoading(true);
       setError(null);
       try {
         const res = await adminApi.reports(nextFilters);
+        if (queueRequestIdRef.current !== reqId) return;
         setReports(res.data);
         setLastPage(res.last_page ?? 1);
         setTotalReports(res.total ?? res.data.length);
         setSelectedIds((prev) => prev.filter((id) => res.data.some((r) => r.id === id)));
       } catch (err) {
+        if (queueRequestIdRef.current !== reqId) return;
         handleApiError(err, 'Impossible de charger les signalements.');
       } finally {
-        setLoading(false);
+        if (queueRequestIdRef.current === reqId) setLoading(false);
       }
     },
     [handleApiError]
@@ -244,30 +274,36 @@ export function App() {
 
   const loadMap = useCallback(
     async (mf: typeof mapFilters) => {
+      const reqId = ++mapRequestIdRef.current;
       setLoading(true);
       setError(null);
       try {
         const res = await adminApi.mapData(mf);
+        if (mapRequestIdRef.current !== reqId) return;
         setMapData(res);
       } catch (err) {
+        if (mapRequestIdRef.current !== reqId) return;
         handleApiError(err, 'Impossible de charger la carte.');
       } finally {
-        setLoading(false);
+        if (mapRequestIdRef.current === reqId) setLoading(false);
       }
     },
     [handleApiError]
   );
 
   const refreshActiveView = useCallback(async () => {
-    setLoading(true);
     setError(null);
-    await loadStats();
     if (view === 'queue') {
-      await loadQueue(filters);
+      await Promise.all([loadStats(), loadQueue(filters)]);
     } else if (view === 'map') {
-      await loadMap(mapFilters);
+      await Promise.all([loadStats(), loadMap(mapFilters)]);
     } else {
-      setLoading(false);
+      setLoading(true);
+      try {
+        await loadStats();
+      } finally {
+        setLoading(false);
+      }
     }
   }, [filters, loadMap, loadQueue, loadStats, mapFilters, view]);
 
@@ -288,21 +324,26 @@ export function App() {
 
   const openDrawer = useCallback(
     async (id: number) => {
+      const reqId = ++drawerRequestIdRef.current;
+      drawerReportIdRef.current = id;
       setDrawerReportId(id);
+      setDrawerDetail(null);
       setDrawerLoading(true);
       setDrawerNote('');
       setConfirmTrash(false);
       try {
         const detail = await adminApi.reportDetail(id);
+        if (drawerRequestIdRef.current !== reqId) return;
         setDrawerDetail(detail);
       } catch (err) {
+        if (drawerRequestIdRef.current !== reqId) return;
         handleApiError(err, 'Impossible de charger le détail.');
-        setDrawerReportId(null);
+        closeDrawer();
       } finally {
-        setDrawerLoading(false);
+        if (drawerRequestIdRef.current === reqId) setDrawerLoading(false);
       }
     },
-    [handleApiError]
+    [closeDrawer, handleApiError]
   );
 
   const handleLogin = async (e: FormEvent) => {
@@ -312,17 +353,19 @@ export function App() {
     try {
       const res = await adminApi.login(email, password);
       setToken(res.token);
-      if (res.user.is_admin === false) {
+      const currentUser = res.user.is_admin === undefined ? await adminApi.me() : res.user;
+      if (!currentUser.is_admin) {
         await adminApi.logout().catch(() => {});
         clearToken();
         setError('Accès réservé aux administrateurs.');
         return;
       }
-      setAdminUser(res.user);
+      setAdminUser(currentUser);
       setPassword('');
       setView('overview');
       setAuthenticated(true);
     } catch (err) {
+      clearToken();
       setError(err instanceof Error ? err.message : 'Connexion impossible.');
     } finally {
       setLoading(false);
@@ -330,6 +373,8 @@ export function App() {
   };
 
   const handleLogout = async () => {
+    queueRequestIdRef.current += 1;
+    mapRequestIdRef.current += 1;
     await adminApi.logout().catch(() => {});
     clearToken();
     setAuthenticated(false);
@@ -337,8 +382,9 @@ export function App() {
     setStats(null);
     setReports([]);
     setMapData(null);
-    setDrawerReportId(null);
-    setDrawerDetail(null);
+    closeDrawer();
+    setBusyRowIds(new Set());
+    setConfirmDismissRowId(null);
     setError(null);
   };
 
@@ -347,14 +393,17 @@ export function App() {
     successMsg: string
   ) => {
     if (!drawerDetail || drawerBusy) return;
+    const targetId = drawerDetail.id;
     setDrawerBusy(true);
     try {
-      const updated = await adminApi.updateReport(drawerDetail.id, {
+      const updated = await adminApi.updateReport(targetId, {
         ...payload,
         moderation_note: drawerNote.trim() || undefined,
       });
-      setDrawerDetail(updated);
-      setDrawerNote('');
+      if (drawerReportIdRef.current === targetId) {
+        setDrawerDetail(updated);
+        setDrawerNote('');
+      }
       showToast(successMsg);
       await refreshActiveView();
     } catch (err) {
@@ -366,12 +415,13 @@ export function App() {
 
   const handleDrawerTrash = async () => {
     if (!drawerDetail || drawerBusy) return;
+    const targetId = drawerDetail.id;
     setDrawerBusy(true);
     try {
-      await adminApi.deleteReport(drawerDetail.id, drawerNote.trim() || undefined);
-      setConfirmTrash(false);
-      setDrawerReportId(null);
-      setDrawerDetail(null);
+      await adminApi.deleteReport(targetId, drawerNote.trim() || undefined);
+      if (drawerReportIdRef.current === targetId) {
+        closeDrawer();
+      }
       showToast('Signalement déplacé dans la corbeille.');
       await refreshActiveView();
     } catch (err) {
@@ -383,10 +433,13 @@ export function App() {
 
   const handleDrawerRestore = async () => {
     if (!drawerDetail || drawerBusy) return;
+    const targetId = drawerDetail.id;
     setDrawerBusy(true);
     try {
-      const restored = await adminApi.restoreReport(drawerDetail.id);
-      setDrawerDetail(restored);
+      const restored = await adminApi.restoreReport(targetId);
+      if (drawerReportIdRef.current === targetId) {
+        setDrawerDetail(restored);
+      }
       showToast('Signalement restauré.');
       await refreshActiveView();
     } catch (err) {
@@ -397,12 +450,21 @@ export function App() {
   };
 
   const handleQuickStatus = async (id: number, status: ReportStatus) => {
+    if (busyRowIds.has(id)) return;
+    setBusyRowIds((prev) => new Set(prev).add(id));
+    setConfirmDismissRowId((prev) => (prev === id ? null : prev));
     try {
       await adminApi.updateReport(id, { status });
       showToast(`Statut mis à jour : ${STATUS_LABELS[status]}.`);
       await refreshActiveView();
     } catch (err) {
       handleApiError(err, 'Modération impossible.');
+    } finally {
+      setBusyRowIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
@@ -1058,19 +1120,39 @@ export function App() {
                                   {report.status !== 'resolved' && (
                                     <button
                                       className="btn btn-sm btn-primary"
+                                      disabled={busyRowIds.has(report.id)}
                                       onClick={() => void handleQuickStatus(report.id, 'resolved')}
                                     >
                                       Résoudre
                                     </button>
                                   )}
-                                  {report.status !== 'dismissed' && (
-                                    <button
-                                      className="btn btn-sm btn-secondary"
-                                      onClick={() => void handleQuickStatus(report.id, 'dismissed')}
-                                    >
-                                      Rejeter
-                                    </button>
-                                  )}
+                                  {report.status !== 'dismissed' &&
+                                    (confirmDismissRowId === report.id ? (
+                                      <>
+                                        <button
+                                          className="btn btn-sm btn-danger"
+                                          disabled={busyRowIds.has(report.id)}
+                                          onClick={() => void handleQuickStatus(report.id, 'dismissed')}
+                                        >
+                                          Confirmer
+                                        </button>
+                                        <button
+                                          className="btn btn-sm btn-secondary"
+                                          disabled={busyRowIds.has(report.id)}
+                                          onClick={() => setConfirmDismissRowId(null)}
+                                        >
+                                          Annuler
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        className="btn btn-sm btn-secondary"
+                                        disabled={busyRowIds.has(report.id)}
+                                        onClick={() => setConfirmDismissRowId(report.id)}
+                                      >
+                                        Rejeter
+                                      </button>
+                                    ))}
                                 </>
                               )}
                             </div>
@@ -1209,7 +1291,9 @@ export function App() {
       {drawerReportId !== null && (
         <div
           className="drawer-backdrop"
-          onClick={() => setDrawerReportId(null)}
+          onClick={() => {
+            if (!drawerBusy) closeDrawer();
+          }}
           role="dialog"
           aria-modal="true"
           aria-label="Détail et modération du signalement"
@@ -1228,7 +1312,8 @@ export function App() {
               </div>
               <button
                 className="btn btn-sm btn-secondary"
-                onClick={() => setDrawerReportId(null)}
+                disabled={drawerBusy}
+                onClick={closeDrawer}
                 aria-label="Fermer"
               >
                 <IconClose width={16} height={16} />
@@ -1335,9 +1420,32 @@ export function App() {
                           <button
                             className="btn btn-sm btn-secondary"
                             disabled={drawerBusy}
-                            onClick={() => void handleDrawerUpdate({ status: 'active' }, 'Signalement réactivé.')}
+                            onClick={() =>
+                              void handleDrawerUpdate(
+                                drawerDetail.is_expired
+                                  ? { status: 'active', extend_days: 14 }
+                                  : { status: 'active' },
+                                drawerDetail.is_expired
+                                  ? 'Signalement réactivé (+14 jours).'
+                                  : 'Signalement réactivé.'
+                              )
+                            }
                           >
                             Réactiver
+                          </button>
+                        )}
+                        {drawerDetail.status === 'active' && drawerDetail.is_expired && (
+                          <button
+                            className="btn btn-sm btn-secondary"
+                            disabled={drawerBusy}
+                            onClick={() =>
+                              void handleDrawerUpdate(
+                                { extend_days: 14 },
+                                'Signalement réactivé (+14 jours).'
+                              )
+                            }
+                          >
+                            Réactiver (+14 j)
                           </button>
                         )}
                       </div>
