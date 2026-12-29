@@ -69,6 +69,11 @@ class Report extends Model
         return $this->hasMany(Vote::class);
     }
 
+    public function moderationLogs()
+    {
+        return $this->hasMany(ModerationLog::class)->latest();
+    }
+
     public function confirmsCount(): int
     {
         return $this->votes()->where('vote', 'confirm')->count();
@@ -93,6 +98,14 @@ class Report extends Model
             });
     }
 
+    public function scopeExpired($query)
+    {
+        return $query
+            ->where('status', 'active')
+            ->whereNotNull('expires_at')
+            ->where('expires_at', '<=', now());
+    }
+
     public function scopeNear($query, float $lat, float $lng, float $radiusKm = 5.0)
     {
         if (DB::getDriverName() === 'pgsql') {
@@ -104,7 +117,6 @@ class Report extends Model
             );
         }
 
-        // Bounding-box filter for SQLite local dev/testing (approx. 1 deg lat ~= 111.32 km).
         $latDelta = $radiusKm / 111.32;
         $lngDelta = $radiusKm / (111.32 * max(cos(deg2rad($lat)), 0.01));
 

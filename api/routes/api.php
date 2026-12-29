@@ -35,7 +35,13 @@ Route::middleware(['auth:sanctum', 'throttle:30,1'])->group(function () {
     // Admin moderation endpoints (authorized via is_admin check)
     Route::prefix('admin')->group(function () {
         Route::get('/stats', [AdminController::class, 'stats']);
+        Route::get('/map', [AdminController::class, 'mapData']);
+        Route::get('/reports/export', [AdminController::class, 'exportCsv']);
+        Route::post('/reports/bulk', [AdminController::class, 'bulkModerate']);
         Route::get('/reports', [AdminController::class, 'reports']);
+        Route::get('/reports/{reportId}', [AdminController::class, 'showReport'])->whereNumber('reportId');
         Route::patch('/reports/{report}', [AdminController::class, 'moderate']);
+        Route::delete('/reports/{report}', [AdminController::class, 'destroyReport']);
+        Route::post('/reports/{reportId}/restore', [AdminController::class, 'restoreReport'])->whereNumber('reportId');
     });
 });

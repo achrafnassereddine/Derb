@@ -1,4 +1,14 @@
-import type { AdminReport, AdminStats, AdminUser, PaginatedReports, ReportStatus } from './types';
+import type {
+  AdminReportDetail,
+  AdminStats,
+  AdminUser,
+  BulkAction,
+  MapPayload,
+  PaginatedReports,
+  ReportFilters,
+  ReportSeverity,
+  ReportStatus,
+} from './types';
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const TOKEN_KEY = 'derb_admin_token';
@@ -23,6 +33,21 @@ export function setToken(token: string): void {
 
 export function clearToken(): void {
   sessionStorage.removeItem(TOKEN_KEY);
+}
+
+function buildFilterParams(filters: Partial<ReportFilters>, includePaging = true): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.status) params.set('status', filters.status);
+  if (filters.category) params.set('category', filters.category);
+  if (filters.severity) params.set('severity', filters.severity);
+  if (filters.disputed) params.set('disputed', '1');
+  if (filters.q?.trim()) params.set('q', filters.q.trim());
+  if (filters.sort && filters.sort !== 'newest') params.set('sort', filters.sort);
+  if (includePaging) {
+    if (filters.page && filters.page > 1) params.set('page', String(filters.page));
+    if (filters.perPage && filters.perPage !== 25) params.set('per_page', String(filters.perPage));
+  }
+  return params;
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -55,23 +80,83 @@ export const adminApi = {
       body: JSON.stringify({ email, password }),
     });
   },
+  me(): Promise<AdminUser> {
+    return request('/api/me');
+  },
   logout(): Promise<void> {
     return request('/api/logout', { method: 'POST' });
   },
   stats(): Promise<AdminStats> {
     return request('/api/admin/stats');
   },
-  reports(status?: ReportStatus | '', page = 1): Promise<PaginatedReports> {
-    const params = new URLSearchParams();
-    if (status) params.set('status', status);
-    if (page > 1) params.set('page', String(page));
-    const q = params.toString() ? `?${params.toString()}` : '';
-    return request(`/api/admin/reports${q}`);
+  reports(filters: ReportFilters): Promise<PaginatedReports> {
+    const q = buildFilterParams(filters, true).toString();
+    return request(`/api/admin/reports${q ? `?${q}` : ''}`);
   },
-  moderate(id: number, status: ReportStatus): Promise<AdminReport> {
+  reportDetail(id: number): Promise<AdminReportDetail> {
+    return request(`/api/admin/reports/${id}`);
+  },
+  updateReport(
+    id: number,
+    payload: {
+      status?: ReportStatus;
+      severity?: ReportSeverity;
+      extend_days?: number;
+      moderation_note?: string;
+    }
+  ): Promise<AdminReportDetail> {
     return request(`/api/admin/reports/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(payload),
     });
+  },
+  bulkModerate(
+    ids: number[],
+    action: BulkAction,
+    note?: string
+  ): Promise<{ updated: number; skipped: number }> {
+    return request('/api/admin/reports/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ ids, action, note }),
+    });
+  },
+  deleteReport(id: number, note?: string): Promise<void> {
+    return request(`/api/admin/reports/${id}`, {
+      method: 'DELETE',
+      body: note ? JSON.stringify({ note }) : undefined,
+    });
+  },
+  restoreReport(id: number): Promise<AdminReportDetail> {
+    return request(`/api/admin/reports/${id}/restore`, { method: 'POST' });
+  },
+  mapData(filters: Partial<ReportFilters>): Promise<MapPayload> {
+    const q = buildFilterParams(filters, false).toString();
+    return request(`/api/admin/map${q ? `?${q}` : ''}`);
+  },
+  async exportCsv(filters: ReportFilters): Promise<void> {
+    const token = getToken();
+    const q = buildFilterParams(filters, false).toString();
+    const response = await fetch(`${API_BASE}/api/admin/reports/export${q ? `?${q}` : ''}`, {
+      headers: {
+        Accept: 'text/csv',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new AdminApiError(
+        data.error || data.message || `Export impossible (${response.status})`,
+        response.status
+      );
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `derb-signalements-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   },
 };
